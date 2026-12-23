@@ -60,5 +60,10 @@ export function createSessionService({ Session, User, csrfSecret }) {
     }
   }
 
-  return { start, find, end, list, revoke, revokeOthers, csrfFor, csrfMatches };
+  // Used after a password reset.
+  async function revokeAll(userId) {
+    await Session.deleteMany({ userId });
+  }
+
+  return { start, find, end, list, revoke, revokeOthers, revokeAll, csrfFor, csrfMatches };
 }

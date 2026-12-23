@@ -18,3 +18,10 @@ export const loginSchema = z.strictObject({
   email,
   password: z.string().min(1).max(128),
 });
+
+export const forgotSchema = z.strictObject({ email });
+
+export const resetSchema = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  password,
+});

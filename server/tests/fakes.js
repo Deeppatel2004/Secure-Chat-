@@ -25,6 +25,10 @@ export function fakeModel() {
       const i = rows.findIndex((row) => matches(row, query));
       if (i >= 0) rows.splice(i, 1);
     },
+        async findOneAndDelete(query) {
+      const i = rows.findIndex((row) => matches(row, query));
+      return i >= 0 ? rows.splice(i, 1)[0] : null;
+    },
     async deleteMany(query) {
       for (let i = rows.length - 1; i >= 0; i--) if (matches(rows[i], query)) rows.splice(i, 1);
     },

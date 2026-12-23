@@ -64,5 +64,34 @@ export function createAuthService({ User, AuthToken, sendVerification, clientOri
     return { ok: true, user };
   }
 
-  return { register, verifyEmail, checkLogin };
+  async function requestReset({ email }) {
+    const user = await User.findOne({ email });
+    // Say nothing either way, so nobody can learn who has an account.
+    if (!user?.emailVerifiedAt) return;
+
+    await AuthToken.deleteMany({ userId: user._id, type: 'reset-password' });
+    const token = randomBytes(32).toString('base64url');
+    await AuthToken.create({
+      userId: user._id,
+      type: 'reset-password',
+      tokenHash: sha256(token),
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+    });
+    await sendVerification(email, `${clientOrigin}/reset-password#token=${token}`, 'Password reset');
+  }
+
+  async function resetPassword({ token, password }) {
+    // Find and delete in one step, so a link cannot be used twice.
+    const record = await AuthToken.findOneAndDelete({ tokenHash: sha256(token), type: 'reset-password' });
+    if (!record || record.expiresAt < new Date()) return null;
+
+    const user = await User.findById(record.userId);
+    if (!user) return null;
+
+    user.passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    await user.save();
+    return user;
+  }
+
+  return { register, verifyEmail, checkLogin, requestReset, resetPassword };
 }

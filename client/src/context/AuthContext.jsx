@@ -7,10 +7,14 @@ export function AuthProvider({ children }) {
   // undefined: still checking. null: logged out.
   const [user, setUser] = useState(undefined);
 
-  useEffect(() => {
+  // Asks the server who is logged in right now.
+  const refresh = () =>
     get('/users/me')
       .then((data) => setUser(data.user))
       .catch(() => setUser(null));
+
+  useEffect(() => {
+    refresh();
   }, []);
 
   async function login(email, password) {
@@ -28,7 +32,7 @@ export function AuthProvider({ children }) {
     setUser(null);
   }
 
-  return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, login, logout, refresh}}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

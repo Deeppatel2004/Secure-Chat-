@@ -2,7 +2,13 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { checkOrigin, publicUser, requireAuth } from '../middleware/security.js';
 import { SESSION_MS } from '../services/sessionService.js';
-import { loginSchema, registerSchema, verifySchema } from '../validation/auth.js';
+import {
+  forgotSchema,
+  loginSchema,
+  registerSchema,
+  resetSchema,
+  verifySchema,
+} from '../validation/auth.js';
 
 export function authRouter({ service, sessions, clientOrigin, secureCookies = false, limit = 10 }) {
   const router = Router();
@@ -57,6 +63,24 @@ export function authRouter({ service, sessions, clientOrigin, secureCookies = fa
     await sessions.end(req.cookies.sid);
     res.clearCookie('sid', cookie);
     res.status(204).end();
+  });
+
+    router.post('/forgot-password', limited(), async (req, res) => {
+    const input = forgotSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Enter a valid email.' });
+
+    await service.requestReset(input.data);
+    res.status(202).json({ message: 'If a verified account uses this email, a reset link has been created.' });
+  });
+
+  router.post('/reset-password', limited(), async (req, res) => {
+    const input = resetSchema.safeParse(req.body);
+    const user = input.success && (await service.resetPassword(input.data));
+    if (!user) return res.status(400).json({ error: 'The link is not valid or has expired.' });
+
+    // Anyone who was logged in with the old password is logged out.
+    await sessions.revokeAll(user._id);
+    res.json({ message: 'Password changed. Log in with your new password.' });
   });
 
   return router;
