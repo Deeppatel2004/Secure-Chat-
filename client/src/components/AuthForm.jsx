@@ -1,15 +1,26 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-export default function AuthForm({ title, button, links, validate, children }) {
+export default function AuthForm({ title, button, links, validate, onSubmit, children }) {
   const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault(); // stops the browser reloading the page
     const values = Object.fromEntries(new FormData(event.currentTarget));
     const problem = validate?.(values);
-    // Nothing is sent or saved. The server arrives in Phases 3 and 4.
-    setNotice(problem || 'The form is filled in correctly, but accounts are not built yet. Nothing was sent.');
+    if (problem) return setNotice(problem);
+    if (!onSubmit) return setNotice('This is not built yet. Nothing was sent.');
+
+    setBusy(true);
+    setNotice('Please wait...');
+    try {
+      setNotice(await onSubmit(values));
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -20,7 +31,7 @@ export default function AuthForm({ title, button, links, validate, children }) {
 
         <form onSubmit={handleSubmit} onChange={() => setNotice('')} className="mt-5 space-y-4">
           {children}
-          <button type="submit" className="w-full cursor-pointer rounded-lg bg-accent px-3 py-2 font-semibold text-panel">
+          <button type="submit" disabled={busy} className="w-full cursor-pointer disabled:opacity-60 rounded-lg bg-accent px-3 py-2 font-semibold text-panel">
             {button}
           </button>
           <p role="status" className="text-sm text-muted">{notice}</p>

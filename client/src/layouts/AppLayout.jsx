@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 
 const links = [
@@ -9,6 +11,8 @@ const links = [
 
 export default function AppLayout() {
   const { theme, toggleTheme } = useTheme();
+  const { user, logout } = useAuth();
+  const [error, setError] = useState('');
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
@@ -37,6 +41,14 @@ export default function AppLayout() {
         >
           {theme === 'dark' ? 'Light mode' : 'Dark mode'}
         </button>
+        <button
+          type="button"
+          onClick={() => logout().catch((e) => setError(e.message))}
+          className="cursor-pointer rounded-lg border border-line px-3 py-2"
+        >
+          Log out ({user.username})
+        </button>
+        {error && <p role="alert" className="text-sm">{error}</p>}
       </aside>
 
       <main className="flex flex-1 flex-col p-6">

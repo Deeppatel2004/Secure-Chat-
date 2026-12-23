@@ -1,10 +1,13 @@
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { accountRouter } from './routes/account.js';
+import { authRouter } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
 
-export function createApp({ isDbConnected, requestLimit = 300 }) {
+export function createApp({ isDbConnected, requestLimit = 300, auth }) {
   const app = express();
 
   app.use(helmet()); // secure HTTP headers
@@ -18,8 +21,11 @@ export function createApp({ isDbConnected, requestLimit = 300 }) {
     }),
   );
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
 
   app.use('/api/v1/health', healthRouter(isDbConnected));
+  if (auth) app.use('/api/v1/auth', authRouter(auth));
+  if (auth?.sessions) app.use('/api/v1', accountRouter(auth));
 
   app.use(notFound);
   app.use(errorHandler);
