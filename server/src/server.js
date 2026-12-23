@@ -3,9 +3,12 @@ import { createApp } from './app.js';
 import { connectDb, isDbConnected } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { AuthToken } from './models/AuthToken.js';
+import { EncryptionKeyMetadata } from './models/EncryptionKeyMetadata.js';
+import { KeyPackage } from './models/KeyPackage.js';
 import { Session } from './models/Session.js';
 import { User } from './models/User.js';
 import { createAuthService } from './services/authService.js';
+import { createDeviceService } from './services/deviceService.js';
 import { createMailer } from './services/mailer.js';
 import { createSessionService } from './services/sessionService.js';
 
@@ -15,7 +18,8 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  await Promise.all([User.init(), AuthToken.init(), Session.init()]);
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage];
+  await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
     User,
@@ -24,11 +28,13 @@ async function start() {
     clientOrigin: env.CLIENT_ORIGIN,
   });
   const sessions = createSessionService({ Session, User, csrfSecret: env.CSRF_SECRET });
+  const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
   const app = createApp({
     isDbConnected,
     auth: {
       service,
       sessions,
+      devices,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',
     },

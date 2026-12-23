@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
+import { ensureDevice } from '../encryption/device.js';
 
 const links = [
   { to: '/', label: 'Chats' },
@@ -13,6 +14,11 @@ export default function AppLayout() {
   const { theme, toggleTheme } = useTheme();
   const { user, logout } = useAuth();
   const [error, setError] = useState('');
+
+  // Create and publish this browser's keys as soon as someone is logged in.
+  useEffect(() => {
+    ensureDevice(user.id).catch((e) => setError(`Key setup failed: ${e.message}`));
+  }, [user.id]);
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">

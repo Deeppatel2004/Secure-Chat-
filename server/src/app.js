@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { accountRouter } from './routes/account.js';
 import { authRouter } from './routes/auth.js';
+import { devicesRouter } from './routes/devices.js';
 import { healthRouter } from './routes/health.js';
 
 export function createApp({ isDbConnected, requestLimit = 300, auth }) {
@@ -26,6 +27,7 @@ export function createApp({ isDbConnected, requestLimit = 300, auth }) {
   app.use('/api/v1/health', healthRouter(isDbConnected));
   if (auth) app.use('/api/v1/auth', authRouter(auth));
   if (auth?.sessions) app.use('/api/v1', accountRouter(auth));
+  if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
 
   app.use(notFound);
   app.use(errorHandler);
