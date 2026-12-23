@@ -1,0 +1,17 @@
+[package]
+name = "securechat-crypto"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+openmls = { version = "=0.10.0", features = ["js"] }
+openmls_rust_crypto = "=0.7.0"
+openmls_basic_credential = "=0.7.0"
+wasm-bindgen = "=0.2.130"
+
+# Skips an optional size optimiser that needs an extra download.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
