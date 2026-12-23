@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -7,6 +8,7 @@ import { ensureDevice } from '../encryption/device.js';
 const links = [
   { to: '/', label: 'Chats' },
   { to: '/notifications', label: 'Notifications' },
+  { to: '/secure-test', label: 'Encrypted test' },
   { to: '/settings', label: 'Settings' },
 ];
 
@@ -23,16 +25,25 @@ export default function AppLayout() {
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
       <aside className="flex flex-wrap items-center gap-2 border-b border-line bg-panel p-3 md:w-60 md:flex-col md:items-stretch md:border-r md:border-b-0">
-        <p className="mr-auto text-lg font-bold text-accent md:mr-0 md:mb-4">SecureChat</p>
+        <p className="mr-auto text-lg font-bold text-accent md:mr-0 md:mb-4">
+          SecureChat
+        </p>
 
-        <nav aria-label="Main" className="order-last flex w-full gap-1 md:order-none md:flex-col">
+        <nav
+          aria-label="Main"
+          className="order-last flex w-full gap-1 md:order-none md:flex-col"
+        >
           {links.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
               end
               className={({ isActive }) =>
-                `rounded-lg px-3 py-2 ${isActive ? 'bg-bg font-semibold text-accent' : 'text-muted hover:text-text'}`
+                `rounded-lg px-3 py-2 ${
+                  isActive
+                    ? 'bg-bg font-semibold text-accent'
+                    : 'text-muted hover:text-text'
+                }`
               }
             >
               {link.label}
@@ -47,6 +58,7 @@ export default function AppLayout() {
         >
           {theme === 'dark' ? 'Light mode' : 'Dark mode'}
         </button>
+
         <button
           type="button"
           onClick={() => logout().catch((e) => setError(e.message))}
@@ -54,7 +66,12 @@ export default function AppLayout() {
         >
           Log out ({user.username})
         </button>
-        {error && <p role="alert" className="text-sm">{error}</p>}
+
+        {error && (
+          <p role="alert" className="text-sm">
+            {error}
+          </p>
+        )}
       </aside>
 
       <main className="flex flex-1 flex-col p-6">

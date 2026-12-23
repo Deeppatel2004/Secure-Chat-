@@ -7,6 +7,7 @@ import { accountRouter } from './routes/account.js';
 import { authRouter } from './routes/auth.js';
 import { devicesRouter } from './routes/devices.js';
 import { healthRouter } from './routes/health.js';
+import { relayRouter } from './routes/relay.js';
 
 export function createApp({ isDbConnected, requestLimit = 300, auth }) {
   const app = express();
@@ -28,6 +29,7 @@ export function createApp({ isDbConnected, requestLimit = 300, auth }) {
   if (auth) app.use('/api/v1/auth', authRouter(auth));
   if (auth?.sessions) app.use('/api/v1', accountRouter(auth));
   if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
+  if (auth?.relay) app.use('/api/v1', relayRouter(auth));
 
   app.use(notFound);
   app.use(errorHandler);

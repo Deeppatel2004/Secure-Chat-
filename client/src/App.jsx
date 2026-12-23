@@ -9,6 +9,7 @@ import Register from './pages/Register.jsx';
 import Settings from './pages/Settings.jsx';
 import VerifyEmail from './pages/VerifyEmail.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
+import SecureTest from './pages/SecureTest.jsx';
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
       <Route path="verify-email" element={<VerifyEmail />} />
       <Route path="forgot-password" element={<ForgotPassword />} />
       <Route path="reset-password" element={<ResetPassword />} />
+      <Route path="secure-test" element={<SecureTest />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>

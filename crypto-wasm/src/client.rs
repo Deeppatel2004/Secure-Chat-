@@ -8,8 +8,8 @@ use crate::{Failure, SUITE};
 
 #[wasm_bindgen]
 pub struct Client {
-    provider: OpenMlsRustCrypto,
-    signer: SignatureKeyPair,
+    pub(crate) provider: OpenMlsRustCrypto,
+    pub(crate) signer: SignatureKeyPair,
     name: String,
 }
 
@@ -28,7 +28,7 @@ fn take<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], Failure> {
 }
 
 impl Client {
-    fn new_inner(name: &str) -> Result<Self, Failure> {
+    pub(crate) fn new_inner(name: &str) -> Result<Self, Failure> {
         let provider = OpenMlsRustCrypto::default();
         let signer = SignatureKeyPair::new(SUITE.signature_algorithm())?;
         signer.store(provider.storage())?;
@@ -36,7 +36,7 @@ impl Client {
     }
 
     /// Everything, private keys included. The browser must encrypt it before saving.
-    fn export_inner(&self) -> Result<Vec<u8>, Failure> {
+    pub(crate) fn export_inner(&self) -> Result<Vec<u8>, Failure> {
         let mut out = Vec::new();
         put(&mut out, self.name.as_bytes());
         put(&mut out, self.signer.public());
@@ -48,7 +48,7 @@ impl Client {
         Ok(out)
     }
 
-    fn restore_inner(mut input: &[u8]) -> Result<Self, Failure> {
+    pub(crate) fn restore_inner(mut input: &[u8]) -> Result<Self, Failure> {
         let name = String::from_utf8(take(&mut input)?.to_vec())?;
         let public = take(&mut input)?.to_vec();
         let provider = OpenMlsRustCrypto::default();
@@ -65,7 +65,7 @@ impl Client {
         Ok(Self { provider, signer, name })
     }
 
-    fn credential(&self) -> CredentialWithKey {
+    pub(crate) fn credential(&self) -> CredentialWithKey {
         CredentialWithKey {
             credential: BasicCredential::new(self.name.as_bytes().to_vec()).into(),
             signature_key: self.signer.public().into(),
@@ -73,7 +73,7 @@ impl Client {
     }
 
     /// A one-time public package. Its private half stays in this device's storage.
-    fn key_package_inner(&self) -> Result<Vec<u8>, Failure> {
+    pub(crate) fn key_package_inner(&self) -> Result<Vec<u8>, Failure> {
         let bundle = KeyPackage::builder().build(SUITE, &self.provider, &self.signer, self.credential())?;
         Ok(bundle.key_package().tls_serialize_detached()?)
     }

@@ -10,9 +10,9 @@ export default function DeviceList() {
 
   const load = useCallback(async () => {
     try {
-      const { deviceId } = await ensureDevice(user.id);
+      const own = await ensureDevice(user.id);
       const { devices } = await get('/devices');
-      setData({ deviceId, devices });
+      setData({ deviceId: own.deviceId, fingerprint: own.fingerprint, devices });
       setError('');
     } catch (e) {
       setError(e.message);
@@ -35,7 +35,7 @@ export default function DeviceList() {
   return (
     <section className="mt-8 w-full max-w-xl">
       <h2 className="text-xl font-bold">Your encryption devices</h2>
-      <p className="mt-1 text-muted">Each browser has its own keys. Chats are not encrypted yet.</p>
+      <p className="mt-1 text-muted">Each browser has its own keys. Chats are not built yet.</p>
       <p role="alert" className="mt-2">{error}</p>
       {!data && !error && <p className="mt-4 text-muted">Preparing keys...</p>}
 
@@ -45,7 +45,8 @@ export default function DeviceList() {
             <div className="min-w-0 flex-1">
               <p className="font-semibold">{d.deviceId === data.deviceId ? 'This browser' : 'Another browser'}</p>
               <p className="font-mono text-sm break-all text-muted">
-                Fingerprint: {d.fingerprint.slice(0, 32).match(/.{4}/g).join(' ')}
+                Fingerprint:{' '}
+                {d.deviceId === data.deviceId ? data.fingerprint : d.fingerprint.slice(0, 32).match(/.{4}/g).join(' ')}
               </p>
             </div>
             {d.deviceId !== data.deviceId && (
