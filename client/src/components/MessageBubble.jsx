@@ -1,3 +1,5 @@
+import FileContent from './FileContent.jsx';
+
 const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 const statusLabel = { sent: 'Sent', delivered: 'Delivered', read: 'Read' };
 
@@ -20,9 +22,13 @@ export default function MessageBubble({ message: m, quoted, open, onToggle, onRe
             {!quoted ? 'Original message not available' : quoted.deleted ? 'Message deleted' : quoted.text}
           </p>
         )}
-        <p className={`break-words whitespace-pre-wrap ${m.failed || m.deleted ? 'italic' : ''}`}>
-          {m.deleted ? 'Message deleted' : m.text}
-        </p>
+        {m.file ? (
+          <FileContent file={m.file} />
+        ) : (
+          <p className={`break-words whitespace-pre-wrap ${m.failed || m.deleted ? 'italic' : ''}`}>
+            {m.deleted ? 'Message deleted' : m.text}
+          </p>
+        )}
         <p className="flex items-center justify-end gap-2 text-xs opacity-75">
           <span>
             {m.edited && !m.deleted && 'Edited · '}
@@ -38,7 +44,7 @@ export default function MessageBubble({ message: m, quoted, open, onToggle, onRe
       {open && (
         <div className="flex flex-wrap gap-1">
           {usable && <Action onClick={onReply}>Reply</Action>}
-          {usable && m.mine && <Action onClick={onEdit}>Edit</Action>}
+          {usable && m.mine && !m.file && <Action onClick={onEdit}>Edit</Action>}
           <Action onClick={() => onDelete(false)}>Delete for me</Action>
           {usable && m.mine && <Action onClick={() => onDelete(true)}>Delete for everyone</Action>}
         </div>

@@ -1,5 +1,6 @@
 import { get, post } from '../services/api.js';
 import { ensureDevice, fromBase64, locked, toBase64, withDevice } from './device.js';
+import { encryptAndUpload, readFileInfo, removeFile } from './files.js';
 import { listChats, loadChat, loadDevice, saveChat } from './keyStore.js';
 import { loadCrypto } from './wasm.js';
 
@@ -46,15 +47,24 @@ function apply(chat, payload, { id, mine, at, userId }) {
     chat.updated = Math.max(chat.updated, at);
     return;
   }
+  if (payload.type === 'file') {
+    const file = readFileInfo(payload.file);
+    if (!file) return;
+    // "text" holds the file name, so previews and search work.
+    chat.messages.push({ id, mine, at, status: 'sent', text: file.name, file });
+    chat.updated = Math.max(chat.updated, at);
+    return;
+  }
   const target = chat.messages.find((m) => m.id === payload.target && m.mine === mine);
   if (!target || target.deleted || target.failed) return;
-  if (payload.type === 'edit' && typeof payload.text === 'string') {
+  if (payload.type === 'edit' && !target.file && typeof payload.text === 'string') {
     target.text = payload.text;
     target.edited = true;
   } else if (payload.type === 'delete') {
     target.text = '';
     target.deleted = true;
     delete target.replyTo;
+    delete target.file;
   }
 }
 
@@ -141,8 +151,22 @@ export const sendMessage = (userId, peerId, text, replyTo) =>
 export const editMessage = (userId, peerId, target, text) =>
   sendPayload(userId, peerId, { type: 'edit', target, text });
 
-export const deleteForEveryone = (userId, peerId, target) =>
-  sendPayload(userId, peerId, { type: 'delete', target });
+export async function deleteForEveryone(userId, peerId, message) {
+  await sendPayload(userId, peerId, { type: 'delete', target: message.id });
+  // The message is already deleted. If this fails, the locked file expires by itself.
+  if (message.file) await removeFile(message.file.id).catch(() => {});
+}
+
+export async function sendFile(userId, peerId, chosen) {
+  const { username } = await loadChat(userId, peerId);
+  const file = await encryptAndUpload(username, chosen);
+  try {
+    await sendPayload(userId, peerId, { type: 'file', file });
+  } catch (error) {
+    await removeFile(file.id).catch(() => {});
+    throw error;
+  }
+}
 
 // Removes it from this browser only.
 export async function deleteForMe(userId, peerId, message) {

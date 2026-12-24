@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { connectDb, isDbConnected } from './config/db.js';
 import { loadEnv } from './config/env.js';
+import { Attachment } from './models/Attachment.js';
 import { AuthToken } from './models/AuthToken.js';
 import { ChatItem } from './models/ChatItem.js';
 import { Contact } from './models/Contact.js';
@@ -16,6 +17,7 @@ import { createRealtime } from './realtime/socket.js';
 import { createAuthService } from './services/authService.js';
 import { createChatService } from './services/chatService.js';
 import { createDeviceService } from './services/deviceService.js';
+import { createFileService } from './services/fileService.js';
 import { createMailer } from './services/mailer.js';
 import { createPrivacyService } from './services/privacyService.js';
 import { createRelayService } from './services/relayService.js';
@@ -27,7 +29,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -39,6 +41,7 @@ async function start() {
   const sessions = createSessionService({ Session, User, csrfSecret: env.CSRF_SECRET });
   const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
   const relay = createRelayService({ User, Device: EncryptionKeyMetadata, KeyPackage, Envelope });
+  const files = createFileService({ User, Attachment });
   let realtime;
   const notify = (userId) => realtime?.notify(userId);
   const privacy = createPrivacyService({
@@ -61,6 +64,7 @@ async function start() {
       relay,
       chat,
       privacy,
+      files,
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',

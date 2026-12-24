@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { deleteForEveryone, deleteForMe, editMessage, markRead, sendMessage } from '../encryption/chats.js';
+import { deleteForEveryone, deleteForMe, editMessage, markRead, sendFile, sendMessage } from '../encryption/chats.js';
+import { MAX_FILE_SIZE } from '../encryption/files.js';
 import { usePeerStatus } from '../hooks/usePeerStatus.js';
 import { socket } from '../services/socket.js';
 import MessageBubble from './MessageBubble.jsx';
@@ -16,6 +17,8 @@ export default function Conversation({ chat, onBack }) {
   const [openKey, setOpenKey] = useState(null);
   // null, or { type: 'reply' | 'edit', message }
   const [action, setAction] = useState(null);
+  // A chosen file waiting for the Send button.
+  const [file, setFile] = useState(null);
   const end = useRef(null);
   const input = useRef(null);
   const lastSignal = useRef(0);
@@ -47,7 +50,18 @@ export default function Conversation({ chat, onBack }) {
     }
   }
 
+  function choose(event) {
+    const chosen = event.target.files[0];
+    event.target.value = ''; // lets the same file be chosen again
+    if (!chosen) return;
+    if (chosen.size > MAX_FILE_SIZE) return setError('Files can be 5 MB at most.');
+    setError('');
+    cancel();
+    setFile(chosen);
+  }
+
   function begin(type, message) {
+    setFile(null);
     setAction({ type, message });
     setText(type === 'edit' ? message.text : '');
     setOpenKey(null);
@@ -76,7 +90,12 @@ export default function Conversation({ chat, onBack }) {
   async function send(event) {
     event.preventDefault();
     const value = text.trim();
-    if (busy || !value) return;
+    if (busy) return;
+    if (file) {
+      if (await run(() => sendFile(user.id, chat.peerId, file))) setFile(null);
+      return;
+    }
+    if (!value) return;
     const sent = await run(() =>
       action?.type === 'edit'
         ? editMessage(user.id, chat.peerId, action.message.id, value)
@@ -95,7 +114,7 @@ export default function Conversation({ chat, onBack }) {
     if (!window.confirm(question)) return;
     setOpenKey(null);
     if (action && keyOf(action.message) === keyOf(message)) cancel();
-    await run(() => (everyone ? deleteForEveryone(user.id, chat.peerId, message.id) : deleteForMe(user.id, chat.peerId, message)));
+    await run(() => (everyone ? deleteForEveryone(user.id, chat.peerId, message) : deleteForMe(user.id, chat.peerId, message)));
   }
 
   return (
@@ -146,11 +165,26 @@ export default function Conversation({ chat, onBack }) {
           </button>
         </div>
       )}
+      {file && (
+        <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-1 text-sm">
+          <p className="min-w-0 flex-1 truncate">
+            {busy ? 'Encrypting and sending' : 'File to send'}: {file.name}
+          </p>
+          <button type="button" disabled={busy} onClick={() => setFile(null)} className="cursor-pointer underline">
+            Cancel
+          </button>
+        </div>
+      )}
       <form onSubmit={send} className="mt-1 flex gap-2">
+        <label className="cursor-pointer rounded-lg border border-line bg-panel px-3 py-2 focus-within:outline-2">
+          Attach
+          <input type="file" onChange={choose} disabled={busy} className="sr-only" />
+        </label>
         <input
           ref={input}
           value={text}
           onChange={(e) => type(e.target.value)}
+          disabled={Boolean(file)}
           maxLength={2000}
           aria-label="Message"
           placeholder="Write a message"
