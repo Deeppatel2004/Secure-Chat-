@@ -4,6 +4,11 @@ import Conversation from '../components/Conversation.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
 
+const preview = (message) => {
+  if (!message) return 'No messages yet';
+  return message.deleted ? 'Message deleted' : message.text;
+};
+
 export default function Chats() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -61,7 +66,7 @@ export default function Chats() {
                 }`}
               >
                 <p className="font-semibold">{chat.username}</p>
-                <p className="truncate text-sm text-muted">{chat.messages.at(-1)?.text ?? 'No messages yet'}</p>
+                <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1))}</p>
               </button>
             </li>
           ))}

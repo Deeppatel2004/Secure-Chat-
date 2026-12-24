@@ -1,20 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { markRead, sendMessage } from '../encryption/chats.js';
+import { deleteForEveryone, deleteForMe, editMessage, markRead, sendMessage } from '../encryption/chats.js';
 import { usePeerStatus } from '../hooks/usePeerStatus.js';
 import { socket } from '../services/socket.js';
+import MessageBubble from './MessageBubble.jsx';
 
-const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
-const statusLabel = { sent: 'Sent', delivered: 'Delivered', read: 'Read' };
+const keyOf = (m) => `${m.mine}-${m.id}`;
 
 export default function Conversation({ chat, onBack }) {
   const { user } = useAuth();
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [openKey, setOpenKey] = useState(null);
+  // null, or { type: 'reply' | 'edit', message }
+  const [action, setAction] = useState(null);
   const end = useRef(null);
+  const input = useRef(null);
   const lastSignal = useRef(0);
   const status = usePeerStatus(chat);
+
+  const query = search.trim().toLowerCase();
+  // Searching happens here on your device. Nothing is sent to the server.
+  const shown = query ? chat.messages.filter((m) => !m.deleted && !m.failed && m.text.toLowerCase().includes(query)) : chat.messages;
 
   // Mark as read only while this page is actually visible.
   useEffect(() => {
@@ -26,6 +35,10 @@ export default function Conversation({ chat, onBack }) {
     return () => document.removeEventListener('visibilitychange', read);
   }, [user.id, chat.peerId, chat.messages.length]);
 
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [chat.messages.length]);
+
   function type(value) {
     setText(value);
     if (value && Date.now() - lastSignal.current > 2000) {
@@ -34,59 +47,108 @@ export default function Conversation({ chat, onBack }) {
     }
   }
 
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' });
-  }, [chat.messages.length]);
+  function begin(type, message) {
+    setAction({ type, message });
+    setText(type === 'edit' ? message.text : '');
+    setOpenKey(null);
+    input.current?.focus();
+  }
 
-  async function send(event) {
-    event.preventDefault();
-    if (busy || !text.trim()) return;
+  function cancel() {
+    if (action?.type === 'edit') setText('');
+    setAction(null);
+  }
+
+  async function run(task) {
     setBusy(true);
     setError('');
     try {
-      await sendMessage(user.id, chat.peerId, text.trim());
-      setText('');
+      await task();
+      return true;
     } catch (e) {
       setError(`Not sent: ${e.message}`);
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
+  async function send(event) {
+    event.preventDefault();
+    const value = text.trim();
+    if (busy || !value) return;
+    const sent = await run(() =>
+      action?.type === 'edit'
+        ? editMessage(user.id, chat.peerId, action.message.id, value)
+        : sendMessage(user.id, chat.peerId, value, action?.message),
+    );
+    if (sent) {
+      setText('');
+      setAction(null);
+    }
+  }
+
+  async function remove(message, everyone) {
+    const question = everyone
+      ? 'Delete for both of you? Copies or screenshots already made cannot be erased.'
+      : 'Delete from this browser only?';
+    if (!window.confirm(question)) return;
+    setOpenKey(null);
+    if (action && keyOf(action.message) === keyOf(message)) cancel();
+    await run(() => (everyone ? deleteForEveryone(user.id, chat.peerId, message.id) : deleteForMe(user.id, chat.peerId, message)));
+  }
+
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-line pb-2">
+      <header className="flex flex-wrap items-center gap-3 border-b border-line pb-2">
         <button type="button" onClick={onBack} className="cursor-pointer rounded-lg border border-line px-3 py-1 md:hidden">
           Back
         </button>
-        <div>
+        <div className="mr-auto">
           <h2 className="text-xl font-bold">{chat.username}</h2>
           <p className="min-h-5 text-sm text-muted">{status}</p>
         </div>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search messages"
+          placeholder="Search messages"
+          className="w-full rounded-lg border border-line bg-panel px-3 py-1 sm:w-48"
+        />
       </header>
 
       <ol aria-live="polite" className="flex-1 space-y-2 overflow-y-auto py-3">
-        {chat.messages.map((m) => (
-          <li key={`${m.mine}-${m.id}`} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
-            <div
-              className={`max-w-[80%] rounded-2xl px-4 py-2 ${
-                m.mine ? 'bg-accent text-panel' : 'border border-line bg-panel'
-              }`}
-            >
-              <p className={`break-words whitespace-pre-wrap ${m.failed ? 'italic' : ''}`}>{m.text}</p>
-              <p className="text-right text-xs opacity-75">
-                {time(m.at)}
-                {m.mine && ` · ${statusLabel[m.status]}`}
-              </p>
-            </div>
-          </li>
+        {shown.map((m) => (
+          <MessageBubble
+            key={keyOf(m)}
+            message={m}
+            quoted={m.replyTo && chat.messages.find((q) => q.id === m.replyTo.id && q.mine === m.replyTo.mine)}
+            open={openKey === keyOf(m)}
+            onToggle={() => setOpenKey(openKey === keyOf(m) ? null : keyOf(m))}
+            onReply={() => begin('reply', m)}
+            onEdit={() => begin('edit', m)}
+            onDelete={(everyone) => remove(m, everyone)}
+          />
         ))}
+        {query && shown.length === 0 && <li className="text-center text-muted">No messages found.</li>}
         <li ref={end} />
       </ol>
 
       <p role="alert" className="text-sm">{error}</p>
+      {action && (
+        <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-1 text-sm">
+          <p className="min-w-0 flex-1 truncate">
+            {action.type === 'edit' ? 'Editing' : 'Replying to'}: {action.message.text}
+          </p>
+          <button type="button" onClick={cancel} className="cursor-pointer underline">
+            Cancel
+          </button>
+        </div>
+      )}
       <form onSubmit={send} className="mt-1 flex gap-2">
         <input
+          ref={input}
           value={text}
           onChange={(e) => type(e.target.value)}
           maxLength={2000}
@@ -95,7 +157,7 @@ export default function Conversation({ chat, onBack }) {
           className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 py-2"
         />
         <button type="submit" disabled={busy} className="cursor-pointer rounded-lg bg-accent px-4 py-2 font-semibold text-panel disabled:opacity-60">
-          Send
+          {action?.type === 'edit' ? 'Save' : 'Send'}
         </button>
       </form>
     </section>

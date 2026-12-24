@@ -1,0 +1,48 @@
+const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+const statusLabel = { sent: 'Sent', delivered: 'Delivered', read: 'Read' };
+
+function Action({ children, onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="cursor-pointer rounded-lg border border-line bg-panel px-2 py-1 text-xs">
+      {children}
+    </button>
+  );
+}
+
+export default function MessageBubble({ message: m, quoted, open, onToggle, onReply, onEdit, onDelete }) {
+  const usable = !m.deleted && !m.failed;
+
+  return (
+    <li className={`flex flex-col gap-1 ${m.mine ? 'items-end' : 'items-start'}`}>
+      <div className={`max-w-[80%] rounded-2xl px-4 py-2 ${m.mine ? 'bg-accent text-panel' : 'border border-line bg-panel'}`}>
+        {m.replyTo && (
+          <p className="mb-1 truncate border-l-2 border-current pl-2 text-sm opacity-75">
+            {!quoted ? 'Original message not available' : quoted.deleted ? 'Message deleted' : quoted.text}
+          </p>
+        )}
+        <p className={`break-words whitespace-pre-wrap ${m.failed || m.deleted ? 'italic' : ''}`}>
+          {m.deleted ? 'Message deleted' : m.text}
+        </p>
+        <p className="flex items-center justify-end gap-2 text-xs opacity-75">
+          <span>
+            {m.edited && !m.deleted && 'Edited · '}
+            {time(m.at)}
+            {m.mine && ` · ${statusLabel[m.status]}`}
+          </span>
+          <button type="button" onClick={onToggle} aria-label="Message options" aria-expanded={open} className="cursor-pointer px-1 text-base">
+            ⋯
+          </button>
+        </p>
+      </div>
+
+      {open && (
+        <div className="flex flex-wrap gap-1">
+          {usable && <Action onClick={onReply}>Reply</Action>}
+          {usable && m.mine && <Action onClick={onEdit}>Edit</Action>}
+          <Action onClick={() => onDelete(false)}>Delete for me</Action>
+          {usable && m.mine && <Action onClick={() => onDelete(true)}>Delete for everyone</Action>}
+        </div>
+      )}
+    </li>
+  );
+}

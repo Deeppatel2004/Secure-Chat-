@@ -23,6 +23,41 @@ const emptyChat = (peerId, username) => ({
   messages: [],
 });
 
+// What travels inside the encryption. The server cannot tell these types apart.
+function readPayload(plain) {
+  try {
+    const payload = JSON.parse(plain);
+    if (payload?.v === 1) return payload;
+  } catch {
+    // Messages sent before replies and edits existed are plain text.
+  }
+  return { type: 'text', text: plain };
+}
+
+// Applies one payload to the history. "mine" says whether this account wrote it,
+// so nobody can edit or delete the other person's messages.
+function apply(chat, payload, { id, mine, at, userId }) {
+  if (payload.type === 'text' && typeof payload.text === 'string') {
+    const entry = { id, mine, at, status: 'sent', text: payload.text };
+    if (typeof payload.replyTo?.id === 'string') {
+      entry.replyTo = { id: payload.replyTo.id, mine: payload.replyTo.author === userId };
+    }
+    chat.messages.push(entry);
+    chat.updated = Math.max(chat.updated, at);
+    return;
+  }
+  const target = chat.messages.find((m) => m.id === payload.target && m.mine === mine);
+  if (!target || target.deleted || target.failed) return;
+  if (payload.type === 'edit' && typeof payload.text === 'string') {
+    target.text = payload.text;
+    target.edited = true;
+  } else if (payload.type === 'delete') {
+    target.text = '';
+    target.deleted = true;
+    delete target.replyTo;
+  }
+}
+
 function keepGroup(client, chat, current) {
   chat.current = current;
   chat.groups = [...chat.groups.filter((id) => id !== current.groupId), current.groupId];
@@ -38,7 +73,7 @@ export async function openChat(userId, username) {
   return info.userId;
 }
 
-export async function sendMessage(userId, peerId, text) {
+async function sendPayload(userId, peerId, payload) {
   const { Invitees } = await loadCrypto();
 
   await withDevice(userId, async (client, deviceId) => {
@@ -82,7 +117,7 @@ export async function sendMessage(userId, peerId, text) {
         clientId: id,
         groupId: current.groupId,
         welcome,
-        message: toBase64(client.encrypt(fromBase64(current.groupId), text)),
+        message: toBase64(client.encrypt(fromBase64(current.groupId), JSON.stringify({ v: 1, ...payload }))),
       });
     } catch (error) {
       if (welcome) client.delete_chat(fromBase64(current.groupId));
@@ -90,8 +125,30 @@ export async function sendMessage(userId, peerId, text) {
     }
 
     keepGroup(client, chat, current);
-    chat.updated = Date.now();
-    chat.messages.push({ id, mine: true, text, at: chat.updated, status: 'sent' });
+    apply(chat, payload, { id, mine: true, at: Date.now(), userId });
+    await saveChat(userId, chat);
+  });
+  changed();
+}
+
+export const sendMessage = (userId, peerId, text, replyTo) =>
+  sendPayload(userId, peerId, {
+    type: 'text',
+    text,
+    replyTo: replyTo && { id: replyTo.id, author: replyTo.mine ? userId : peerId },
+  });
+
+export const editMessage = (userId, peerId, target, text) =>
+  sendPayload(userId, peerId, { type: 'edit', target, text });
+
+export const deleteForEveryone = (userId, peerId, target) =>
+  sendPayload(userId, peerId, { type: 'delete', target });
+
+// Removes it from this browser only.
+export async function deleteForMe(userId, peerId, message) {
+  await locked(userId, async () => {
+    const chat = await loadChat(userId, peerId);
+    chat.messages = chat.messages.filter((m) => m.id !== message.id || m.mine !== message.mine);
     await saveChat(userId, chat);
   });
   changed();
@@ -111,9 +168,9 @@ async function handle(client, userId, deviceId, item) {
   }
   if (chat.messages.some((m) => m.id === item.clientId && m.mine === mine)) return;
 
-  const entry = { id: item.clientId, mine, at: item.sentAt, status: 'sent' };
   const groupId = fromBase64(item.groupId);
   let opened;
+  let payload;
   try {
     let joined = false;
     if (item.welcome && !client.has_chat(groupId)) {
@@ -128,21 +185,24 @@ async function handle(client, userId, deviceId, item) {
     }
     opened = client.decrypt(groupId, fromBase64(item.message));
     if (opened.sender_name !== `${item.fromUserId}:${item.fromDeviceId}`) throw new Error('Sender mismatch');
-    entry.text = opened.text;
+    payload = readPayload(opened.text);
 
     if (joined) {
       const others = members.map(([, id]) => id).filter((id) => id !== deviceId).sort();
       keepGroup(client, chat, { groupId: item.groupId, created: Date.now(), seen: others, members: others });
     }
   } catch {
-    entry.failed = true;
-    entry.text = 'A message could not be decrypted or verified.';
+    payload = null;
   } finally {
     opened?.free();
   }
 
-  chat.messages.push(entry);
-  chat.updated = Math.max(chat.updated, item.sentAt);
+  if (payload) {
+    apply(chat, payload, { id: item.clientId, mine, at: item.sentAt, userId });
+  } else {
+    const text = 'A message could not be decrypted or verified.';
+    chat.messages.push({ id: item.clientId, mine, at: item.sentAt, status: 'sent', failed: true, text });
+  }
   await saveChat(userId, chat);
 }
 
