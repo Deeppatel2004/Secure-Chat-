@@ -2,6 +2,7 @@ use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use wasm_bindgen::prelude::*;
+mod chat;
 mod client;
 mod message;
 

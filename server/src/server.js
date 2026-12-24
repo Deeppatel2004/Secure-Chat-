@@ -1,14 +1,18 @@
+import { createServer } from 'node:http';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { connectDb, isDbConnected } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { AuthToken } from './models/AuthToken.js';
+import { ChatItem } from './models/ChatItem.js';
 import { EncryptionKeyMetadata } from './models/EncryptionKeyMetadata.js';
 import { Envelope } from './models/Envelope.js';
 import { KeyPackage } from './models/KeyPackage.js';
 import { Session } from './models/Session.js';
 import { User } from './models/User.js';
+import { createRealtime } from './realtime/socket.js';
 import { createAuthService } from './services/authService.js';
+import { createChatService } from './services/chatService.js';
 import { createDeviceService } from './services/deviceService.js';
 import { createMailer } from './services/mailer.js';
 import { createRelayService } from './services/relayService.js';
@@ -20,7 +24,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -32,6 +36,14 @@ async function start() {
   const sessions = createSessionService({ Session, User, csrfSecret: env.CSRF_SECRET });
   const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
   const relay = createRelayService({ User, Device: EncryptionKeyMetadata, KeyPackage, Envelope });
+  let realtime;
+  const chat = createChatService({
+    User,
+    Device: EncryptionKeyMetadata,
+    KeyPackage,
+    ChatItem,
+    notify: (userId) => realtime?.notify(userId),
+  });
   const app = createApp({
     isDbConnected,
     auth: {
@@ -39,18 +51,24 @@ async function start() {
       sessions,
       devices,
       relay,
+      chat,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',
     },
   });
+  const server = createServer(app);
+  realtime = createRealtime(server, { sessions, clientOrigin: env.CLIENT_ORIGIN });
+  server.on('error', (error) => {
+    console.error(`Could not start: ${error.message}`);
+    process.exit(1);
+  });
   // 127.0.0.1 keeps the development server private to this computer.
-  const server = app.listen(env.PORT, '127.0.0.1', (error) => {
-    if (error) throw error;
+  server.listen(env.PORT, '127.0.0.1', () => {
     console.log(`Server running on http://localhost:${env.PORT}`);
   });
 
   process.once('SIGINT', () => {
-    server.close();
+    realtime.close(); // also closes the web server
     mongoose.disconnect();
   });
 }

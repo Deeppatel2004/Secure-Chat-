@@ -62,3 +62,39 @@ export async function loadDevice(userId) {
 }
 
 export const forgetDevice = (userId) => run('devices', 'readwrite', (s) => s.delete(userId));
+
+// Chat history is encrypted the same way as the device keys.
+const chatKey = (userId, peerId) => `chat:${userId}:${peerId}`;
+
+async function openRecord(userId, key, record) {
+  const data = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: record.iv, additionalData: new TextEncoder().encode(key) },
+    await wrappingKey(userId),
+    record.data,
+  );
+  return JSON.parse(new TextDecoder().decode(data));
+}
+
+export async function saveChat(userId, chat) {
+  const key = chatKey(userId, chat.peerId);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(key) },
+    await wrappingKey(userId),
+    new TextEncoder().encode(JSON.stringify(chat)),
+  );
+  await run('devices', 'readwrite', (s) => s.put({ iv, data }, key));
+}
+
+export async function loadChat(userId, peerId) {
+  const key = chatKey(userId, peerId);
+  const record = await run('devices', 'readonly', (s) => s.get(key));
+  return record ? openRecord(userId, key, record) : null;
+}
+
+export async function listChats(userId) {
+  const range = IDBKeyRange.bound(chatKey(userId, ''), chatKey(userId, '\uffff'));
+  const keys = await run('devices', 'readonly', (s) => s.getAllKeys(range));
+  const chats = await Promise.all(keys.map((key) => loadChat(userId, key.split(':')[2])));
+  return chats.filter(Boolean).sort((a, b) => b.updated - a.updated);
+}

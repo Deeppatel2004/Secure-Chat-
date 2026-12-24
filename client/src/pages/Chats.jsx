@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import Conversation from '../components/Conversation.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
+
+export default function Chats() {
+  const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [chats, setChats] = useState(null);
+  const [error, setError] = useState('');
+  const selected = chats?.find((c) => c.peerId === params.get('with'));
+
+  useEffect(() => {
+    const load = () => listChats(user.id).then(setChats).catch((e) => setError(e.message));
+    load();
+    return onChatsChanged(load);
+  }, [user.id]);
+
+  async function start(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const username = new FormData(form).get('username').trim().toLowerCase();
+    try {
+      const peerId = await openChat(user.id, username);
+      setError('');
+      setParams({ with: peerId });
+      form.reset();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 gap-4">
+      <section className={`w-full flex-col md:flex md:w-72 ${selected ? 'hidden' : 'flex'}`}>
+        <h1 className="text-2xl font-bold">Chats</h1>
+        <form onSubmit={start} className="mt-3 flex gap-2">
+          <input
+            name="username"
+            required
+            aria-label="Username to chat with"
+            placeholder="Username"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 py-2"
+          />
+          <button type="submit" className="cursor-pointer rounded-lg bg-accent px-3 py-2 font-semibold text-panel">
+            Start
+          </button>
+        </form>
+        <p role="alert" className="mt-2 text-sm">{error}</p>
+        {chats?.length === 0 && <p className="mt-2 text-muted">No chats yet. Enter a username above.</p>}
+
+        <ul className="mt-2 space-y-1 overflow-y-auto">
+          {chats?.map((chat) => (
+            <li key={chat.peerId}>
+              <button
+                type="button"
+                onClick={() => setParams({ with: chat.peerId })}
+                className={`w-full cursor-pointer rounded-lg border border-line p-3 text-left ${
+                  chat === selected ? 'bg-bg' : 'bg-panel'
+                }`}
+              >
+                <p className="font-semibold">{chat.username}</p>
+                <p className="truncate text-sm text-muted">{chat.messages.at(-1)?.text ?? 'No messages yet'}</p>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {selected ? (
+        <Conversation key={selected.peerId} chat={selected} onBack={() => setParams({})} />
+      ) : (
+        <p className="m-auto hidden text-muted md:block">Choose a chat.</p>
+      )}
+    </div>
+  );
+}

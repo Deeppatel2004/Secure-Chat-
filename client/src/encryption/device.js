@@ -13,7 +13,7 @@ export async function fingerprint(publicKey) {
 }
 
 // The lock stops two open tabs from changing the keys at the same time.
-const locked = (userId, task) => navigator.locks.request(`device-${userId}`, task);
+export const locked = (userId, task) => navigator.locks.request(`device-${userId}`, task);
 
 async function setUp(userId, mayReplace = true) {
   const { Client } = await loadCrypto();

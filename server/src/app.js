@@ -5,11 +5,12 @@ import helmet from 'helmet';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { accountRouter } from './routes/account.js';
 import { authRouter } from './routes/auth.js';
+import { chatRouter } from './routes/chat.js';
 import { devicesRouter } from './routes/devices.js';
 import { healthRouter } from './routes/health.js';
 import { relayRouter } from './routes/relay.js';
 
-export function createApp({ isDbConnected, requestLimit = 300, auth }) {
+export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   const app = express();
 
   app.use(helmet()); // secure HTTP headers
@@ -30,6 +31,7 @@ export function createApp({ isDbConnected, requestLimit = 300, auth }) {
   if (auth?.sessions) app.use('/api/v1', accountRouter(auth));
   if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
   if (auth?.relay) app.use('/api/v1', relayRouter(auth));
+  if (auth?.chat) app.use('/api/v1', chatRouter(auth));
 
   app.use(notFound);
   app.use(errorHandler);
