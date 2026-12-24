@@ -5,9 +5,11 @@ import { connectDb, isDbConnected } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { AuthToken } from './models/AuthToken.js';
 import { ChatItem } from './models/ChatItem.js';
+import { Contact } from './models/Contact.js';
 import { EncryptionKeyMetadata } from './models/EncryptionKeyMetadata.js';
 import { Envelope } from './models/Envelope.js';
 import { KeyPackage } from './models/KeyPackage.js';
+import { PrivacySettings } from './models/PrivacySettings.js';
 import { Session } from './models/Session.js';
 import { User } from './models/User.js';
 import { createRealtime } from './realtime/socket.js';
@@ -15,6 +17,7 @@ import { createAuthService } from './services/authService.js';
 import { createChatService } from './services/chatService.js';
 import { createDeviceService } from './services/deviceService.js';
 import { createMailer } from './services/mailer.js';
+import { createPrivacyService } from './services/privacyService.js';
 import { createRelayService } from './services/relayService.js';
 import { createSessionService } from './services/sessionService.js';
 
@@ -24,7 +27,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -37,13 +40,18 @@ async function start() {
   const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
   const relay = createRelayService({ User, Device: EncryptionKeyMetadata, KeyPackage, Envelope });
   let realtime;
-  const chat = createChatService({
+  const notify = (userId) => realtime?.notify(userId);
+  const privacy = createPrivacyService({
     User,
     Device: EncryptionKeyMetadata,
-    KeyPackage,
+    PrivacySettings,
+    Contact,
     ChatItem,
-    notify: (userId) => realtime?.notify(userId),
+    notify,
   });
+  const chat = privacy.withContacts(
+    createChatService({ User, Device: EncryptionKeyMetadata, KeyPackage, ChatItem, notify }),
+  );
   const app = createApp({
     isDbConnected,
     auth: {
@@ -52,12 +60,14 @@ async function start() {
       devices,
       relay,
       chat,
+      privacy,
+      isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',
     },
   });
   const server = createServer(app);
-  realtime = createRealtime(server, { sessions, clientOrigin: env.CLIENT_ORIGIN });
+  realtime = createRealtime(server, { sessions, privacy, clientOrigin: env.CLIENT_ORIGIN });
   server.on('error', (error) => {
     console.error(`Could not start: ${error.message}`);
     process.exit(1);

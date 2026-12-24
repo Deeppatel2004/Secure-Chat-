@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 // The server cannot read message contents.
 const schema = new mongoose.Schema(
   {
-    kind: { type: String, enum: ['message', 'delivered'], required: true },
+    kind: { type: String, enum: ['message', 'delivered', 'read'], required: true },
     toUserId: { type: String, required: true },
     toDeviceId: { type: String, required: true },
     fromUserId: { type: String, required: true },

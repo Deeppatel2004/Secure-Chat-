@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import DeviceList from '../components/DeviceList.jsx';
+import PrivacyOptions from '../components/PrivacyOptions.jsx';
 import { del, get } from '../services/api.js';
 
 export default function Settings() {
@@ -62,6 +63,7 @@ export default function Settings() {
           </button>
         )}
       </section>
+      <PrivacyOptions />
       <DeviceList />
     </div>
   );

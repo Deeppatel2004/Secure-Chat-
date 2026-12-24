@@ -8,6 +8,7 @@ import { authRouter } from './routes/auth.js';
 import { chatRouter } from './routes/chat.js';
 import { devicesRouter } from './routes/devices.js';
 import { healthRouter } from './routes/health.js';
+import { privacyRouter } from './routes/privacy.js';
 import { relayRouter } from './routes/relay.js';
 
 export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
@@ -32,6 +33,7 @@ export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
   if (auth?.relay) app.use('/api/v1', relayRouter(auth));
   if (auth?.chat) app.use('/api/v1', chatRouter(auth));
+  if (auth?.privacy) app.use('/api/v1', privacyRouter(auth));
 
   app.use(notFound);
   app.use(errorHandler);

@@ -1,6 +1,6 @@
 import { get, post } from '../services/api.js';
 import { ensureDevice, fromBase64, locked, toBase64, withDevice } from './device.js';
-import { listChats, loadChat, saveChat } from './keyStore.js';
+import { listChats, loadChat, loadDevice, saveChat } from './keyStore.js';
 import { loadCrypto } from './wasm.js';
 
 export { listChats, loadChat };
@@ -102,10 +102,11 @@ async function handle(client, userId, deviceId, item) {
   const chat = (await loadChat(userId, item.peerId)) ?? emptyChat(item.peerId, item.peerUsername);
   const mine = item.fromUserId === userId; // sent from my other browser
 
-  if (item.kind === 'delivered') {
+  if (item.kind === 'delivered' || item.kind === 'read') {
     const sent = chat.messages.find((m) => m.mine && m.id === item.clientId);
-    if (!sent) return;
-    sent.status = 'delivered';
+    // A late "delivered" must not undo "read".
+    if (!sent || sent.status === 'read') return;
+    sent.status = item.kind;
     return saveChat(userId, chat);
   }
   if (chat.messages.some((m) => m.id === item.clientId && m.mine === mine)) return;
@@ -161,4 +162,17 @@ export async function syncChats(userId) {
     changed();
   } while (items.length === 100);
   await ensureDevice(userId); // publish new key packages if running low
+}
+
+// Tells the sender which messages were shown here. The server drops this if read status is off.
+export async function markRead(userId, peerId) {
+  await locked(userId, async () => {
+    const chat = await loadChat(userId, peerId);
+    const unread = chat?.messages.filter((m) => !m.mine && !m.failed && !m.readSent).slice(-100) ?? [];
+    if (unread.length === 0) return;
+    const { deviceId } = await loadDevice(userId);
+    await post('/chat/read', { username: chat.username, deviceId, clientIds: unread.map((m) => m.id) });
+    for (const message of unread) message.readSent = true;
+    await saveChat(userId, chat);
+  });
 }

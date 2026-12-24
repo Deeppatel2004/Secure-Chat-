@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { sendMessage } from '../encryption/chats.js';
+import { markRead, sendMessage } from '../encryption/chats.js';
+import { usePeerStatus } from '../hooks/usePeerStatus.js';
+import { socket } from '../services/socket.js';
 
 const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+const statusLabel = { sent: 'Sent', delivered: 'Delivered', read: 'Read' };
 
 export default function Conversation({ chat, onBack }) {
   const { user } = useAuth();
@@ -10,6 +13,26 @@ export default function Conversation({ chat, onBack }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef(null);
+  const lastSignal = useRef(0);
+  const status = usePeerStatus(chat);
+
+  // Mark as read only while this page is actually visible.
+  useEffect(() => {
+    const read = () => {
+      if (document.visibilityState === 'visible') markRead(user.id, chat.peerId).catch(() => {});
+    };
+    read();
+    document.addEventListener('visibilitychange', read);
+    return () => document.removeEventListener('visibilitychange', read);
+  }, [user.id, chat.peerId, chat.messages.length]);
+
+  function type(value) {
+    setText(value);
+    if (value && Date.now() - lastSignal.current > 2000) {
+      lastSignal.current = Date.now();
+      socket.emit('typing', chat.peerId);
+    }
+  }
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' });
@@ -36,7 +59,10 @@ export default function Conversation({ chat, onBack }) {
         <button type="button" onClick={onBack} className="cursor-pointer rounded-lg border border-line px-3 py-1 md:hidden">
           Back
         </button>
-        <h2 className="text-xl font-bold">{chat.username}</h2>
+        <div>
+          <h2 className="text-xl font-bold">{chat.username}</h2>
+          <p className="min-h-5 text-sm text-muted">{status}</p>
+        </div>
       </header>
 
       <ol aria-live="polite" className="flex-1 space-y-2 overflow-y-auto py-3">
@@ -50,7 +76,7 @@ export default function Conversation({ chat, onBack }) {
               <p className={`break-words whitespace-pre-wrap ${m.failed ? 'italic' : ''}`}>{m.text}</p>
               <p className="text-right text-xs opacity-75">
                 {time(m.at)}
-                {m.mine && ` · ${m.status === 'delivered' ? 'Delivered' : 'Sent'}`}
+                {m.mine && ` · ${statusLabel[m.status]}`}
               </p>
             </div>
           </li>
@@ -62,7 +88,7 @@ export default function Conversation({ chat, onBack }) {
       <form onSubmit={send} className="mt-1 flex gap-2">
         <input
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           maxLength={2000}
           aria-label="Message"
           placeholder="Write a message"
