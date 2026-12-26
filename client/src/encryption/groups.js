@@ -1,18 +1,25 @@
-import { get, post } from '../services/api.js';
+import { del, get, post } from '../services/api.js';
 import { fromBase64, locked, toBase64, withDevice } from './device.js';
-import { loadChat, saveChat } from './keyStore.js';
+import { listChats, loadChat, saveChat } from './keyStore.js';
 import { loadCrypto } from './wasm.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const OLD_GROUPS_KEPT = 10;
 const changed = () => window.dispatchEvent(new Event('chats-changed'));
 
+const membersOf = (info) => ({
+  members: info.members,
+  adminIds: info.adminIds,
+  createdBy: info.createdBy,
+  removed: false,
+});
+
 // A group is stored like a chat, with the group's id in place of the other person's id.
 const emptyGroup = (info) => ({
   peerId: info.id,
   username: info.name,
   isGroup: true,
-  members: info.members,
+  ...membersOf(info),
   updated: Date.now(),
   current: null, // the MLS group now used for sending
   groups: [],
@@ -25,18 +32,46 @@ function keepGroup(client, chat, current) {
   while (chat.groups.length > OLD_GROUPS_KEPT) client.delete_chat(fromBase64(chat.groups.shift()));
 }
 
-// Adds groups this account belongs to that this browser does not know yet.
+// Brings the stored groups up to date with the server's member lists.
 export async function syncGroups(userId) {
   const { groups } = await get('/groups');
-  let added = false;
+  let dirty = false;
   await locked(userId, async () => {
     for (const info of groups) {
-      if (await loadChat(userId, info.id)) continue;
-      await saveChat(userId, emptyGroup(info));
-      added = true;
+      const chat = await loadChat(userId, info.id);
+      const next = chat ? { ...chat, ...membersOf(info) } : emptyGroup(info);
+      if (chat && JSON.stringify(chat) === JSON.stringify(next)) continue;
+      await saveChat(userId, next);
+      dirty = true;
+    }
+    // Groups we left or were removed from keep their history, but are closed.
+    for (const chat of await listChats(userId)) {
+      if (!chat.isGroup || chat.removed || groups.some((g) => g.id === chat.peerId)) continue;
+      await saveChat(userId, { ...chat, removed: true });
+      dirty = true;
     }
   });
-  if (added) changed();
+  if (dirty) changed();
+}
+
+export async function addMember(userId, roomId, username) {
+  await post(`/groups/${roomId}/members`, { username });
+  await syncGroups(userId);
+}
+
+export async function removeMember(userId, roomId, memberId) {
+  await del(`/groups/${roomId}/members/${memberId}`);
+  await syncGroups(userId);
+}
+
+export async function makeAdmin(userId, roomId, memberId) {
+  await post(`/groups/${roomId}/admins`, { userId: memberId });
+  await syncGroups(userId);
+}
+
+export async function leaveGroup(userId, roomId) {
+  await post(`/groups/${roomId}/leave`, {});
+  await syncGroups(userId);
 }
 
 export async function createGroup(userId, name, usernames) {
@@ -96,7 +131,7 @@ export async function sendGroupMessage(userId, roomId, text) {
     }
 
     keepGroup(client, chat, current);
-    chat.members = info.members;
+    Object.assign(chat, membersOf(info));
     chat.messages.push({ id, mine: true, at: Date.now(), status: 'sent', text });
     chat.updated = Date.now();
     await saveChat(userId, chat);
@@ -116,9 +151,11 @@ export async function handleGroupItem(client, userId, deviceId, item) {
   }
 
   const chat = (await loadChat(userId, item.roomId)) ?? emptyGroup(info);
-  chat.members = info.members;
+  Object.assign(chat, membersOf(info));
   const mine = item.fromUserId === userId; // sent from my other browser
-  const sender = info.members.find((m) => m.userId === item.fromUserId);
+  // Includes people who have since left, so their earlier messages still open.
+  const known = [...info.members, ...info.former];
+  const sender = known.find((m) => m.userId === item.fromUserId);
   if (chat.messages.some((m) => m.id === item.clientId && m.senderId === (mine ? undefined : item.fromUserId))) return;
 
   const groupId = fromBase64(item.groupId);
@@ -132,9 +169,10 @@ export async function handleGroupItem(client, userId, deviceId, item) {
       joined = true;
     }
 
-    // Only members of this group may hold its keys.
+    // Only present or past members of this group may hold its keys. If someone has
+    // left, the device list no longer matches, so our next message uses new keys.
     const holders = client.chat_members(groupId).split(',').map((name) => name.split(':'));
-    if (!holders.every(([owner]) => info.members.some((m) => m.userId === owner))) {
+    if (!holders.every(([owner]) => known.some((m) => m.userId === owner))) {
       throw new Error('Unexpected member');
     }
     opened = client.decrypt(groupId, fromBase64(item.message));

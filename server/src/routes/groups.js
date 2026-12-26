@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { checkOrigin, requireAuth } from '../middleware/security.js';
-import { createGroupSchema, groupClaimSchema, groupMessageSchema } from '../validation/group.js';
+import {
+  adminSchema,
+  createGroupSchema,
+  groupClaimSchema,
+  groupMessageSchema,
+  memberSchema,
+} from '../validation/group.js';
 
 const limiter = (limit) =>
   rateLimit({
@@ -16,6 +22,35 @@ export function groupsRouter({ groups, sessions, clientOrigin }) {
   const router = Router();
   const signedIn = [checkOrigin(clientOrigin), requireAuth(sessions)];
   const notFound = { error: 'Group not found.' };
+
+  const failures = {
+    missing: [404, 'Group not found.'],
+    forbidden: [403, 'Only an admin can do that.'],
+    user: [404, 'That person cannot be changed or added.'],
+    full: [409, 'A group can have 10 members at most.'],
+  };
+  const answer = (res, result) =>
+    result === 'ok' ? res.status(204).end() : res.status(failures[result][0]).json({ error: failures[result][1] });
+
+  router.post('/groups/:id/members', limiter(20), signedIn, async (req, res) => {
+    const input = memberSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Enter a valid username.' });
+    answer(res, await groups.add(req.user, req.params.id, input.data.username));
+  });
+
+  router.delete('/groups/:id/members/:userId', limiter(20), signedIn, async (req, res) => {
+    answer(res, await groups.remove(req.user, req.params.id, req.params.userId));
+  });
+
+  router.post('/groups/:id/admins', limiter(20), signedIn, async (req, res) => {
+    const input = adminSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Bad request' });
+    answer(res, await groups.makeAdmin(req.user, req.params.id, input.data.userId));
+  });
+
+  router.post('/groups/:id/leave', limiter(20), signedIn, async (req, res) => {
+    answer(res, await groups.leave(req.user, req.params.id));
+  });
 
   router.post('/groups', limiter(10), signedIn, async (req, res) => {
     const input = createGroupSchema.safeParse(req.body);

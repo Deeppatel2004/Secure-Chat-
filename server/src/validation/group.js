@@ -7,6 +7,8 @@ export const createGroupSchema = z.strictObject({
   name: z.string().trim().min(1).max(50),
   usernames: z.array(username).min(1).max(9),
 });
+export const memberSchema = z.strictObject({ username });
+export const adminSchema = z.strictObject({ userId: z.string().regex(/^[a-f0-9]{1,24}$/) });
 export const groupClaimSchema = z.strictObject({ deviceIds });
 
 // There is no field for readable text, and extra fields are refused.

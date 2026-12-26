@@ -1,6 +1,7 @@
 const MAX_GROUPS = 50; // groups one person can create
+const MAX_MEMBERS = 10;
 
-export function createGroupService({ User, Device, KeyPackage, Group, queue, isBlocked = async () => false }) {
+export function createGroupService({ User, Device, KeyPackage, Group, queue, isBlocked = async () => false, notify = () => {} }) {
   const activeIds = async (userId) =>
     (await Device.find({ userId })).filter((d) => !d.revokedAt).map((d) => d.deviceId);
 
@@ -19,14 +20,32 @@ export function createGroupService({ User, Device, KeyPackage, Group, queue, isB
     return map;
   }
 
-  async function describe(group) {
-    const members = [];
-    for (const userId of group.memberIds) {
+  // Groups made before admins existed: the creator is the admin.
+  const admins = (group) => (group.adminIds?.length ? [...group.adminIds] : [group.createdBy]);
+
+  async function people(ids) {
+    const found = [];
+    for (const userId of ids) {
       const user = await User.findById(userId);
-      if (user) members.push({ userId, username: user.username });
+      if (user) found.push({ userId, username: user.username });
     }
-    return { id: String(group._id), name: group.name, members };
+    return found;
   }
+
+  async function describe(group) {
+    return {
+      id: String(group._id),
+      name: group.name,
+      createdBy: group.createdBy,
+      adminIds: admins(group),
+      members: await people(group.memberIds),
+      // Needed to check messages that were sent before someone left.
+      former: await people((group.formerIds ?? []).filter((id) => !group.memberIds.includes(id))),
+    };
+  }
+
+  // Tells everyone affected to reload the group.
+  const announce = (ids) => ids.forEach((id) => notify(id));
 
   async function create(me, { name, usernames }) {
     const myId = String(me._id);
@@ -41,7 +60,9 @@ export function createGroupService({ User, Device, KeyPackage, Group, queue, isB
       memberIds.push(String(user._id));
     }
     if (memberIds.length < 2) return { error: 'empty' };
-    return { group: await describe(await Group.create({ name, createdBy: myId, memberIds })) };
+    const group = await Group.create({ name, createdBy: myId, memberIds, adminIds: [myId], formerIds: [] });
+    announce(memberIds);
+    return { group: await describe(group) };
   }
 
   async function list(me) {
@@ -103,5 +124,66 @@ export function createGroupService({ User, Device, KeyPackage, Group, queue, isB
     return reachedSomeone ? 'ok' : 'unreachable';
   }
 
-  return { create, list, info, claim, send };
+  // Returns the group if this person is an admin, otherwise the reason it failed.
+  async function asAdmin(me, id) {
+    const group = await membership(me, id);
+    if (!group) return { error: 'missing' };
+    return admins(group).includes(String(me._id)) ? { group } : { error: 'forbidden' };
+  }
+
+  async function add(me, id, username) {
+    const { group, error } = await asAdmin(me, id);
+    if (error) return error;
+    const user = await User.findOne({ username });
+    if (!user?.emailVerifiedAt || (await isBlocked(String(me._id), String(user._id)))) return 'user';
+    const userId = String(user._id);
+    if (group.memberIds.includes(userId)) return 'ok';
+    if (group.memberIds.length >= MAX_MEMBERS) return 'full';
+    group.memberIds = [...group.memberIds, userId];
+    await group.save();
+    announce(group.memberIds);
+    return 'ok';
+  }
+
+  async function drop(group, userId) {
+    const before = [...group.memberIds];
+    group.memberIds = before.filter((id) => id !== userId);
+    group.formerIds = [...new Set([...(group.formerIds ?? []), userId])];
+    let adminIds = admins(group).filter((id) => id !== userId);
+    // A group is never left without an admin.
+    if (adminIds.length === 0 && group.memberIds.length > 0) adminIds = [group.memberIds[0]];
+    group.adminIds = adminIds;
+    if (group.memberIds.length === 0) await Group.deleteOne({ _id: group._id });
+    else await group.save();
+    announce(before);
+  }
+
+  async function remove(me, id, userId) {
+    const { group, error } = await asAdmin(me, id);
+    if (error) return error;
+    if (userId === String(me._id) || !group.memberIds.includes(userId)) return 'user';
+    // Only the creator may remove another admin.
+    if (admins(group).includes(userId) && String(me._id) !== group.createdBy) return 'forbidden';
+    await drop(group, userId);
+    return 'ok';
+  }
+
+  async function makeAdmin(me, id, userId) {
+    const { group, error } = await asAdmin(me, id);
+    if (error) return error;
+    if (!group.memberIds.includes(userId)) return 'user';
+    group.adminIds = [...new Set([...admins(group), userId])];
+    await group.save();
+    announce(group.memberIds);
+    return 'ok';
+  }
+
+  async function leave(me, id) {
+    const group = await membership(me, id);
+    if (!group) return 'missing';
+    await drop(group, String(me._id));
+    return 'ok';
+  }
+
+  return { create, list, info, claim, send, add, remove, makeAdmin, leave };
 }

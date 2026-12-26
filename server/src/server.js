@@ -74,6 +74,7 @@ async function start() {
     Group,
     queue: chat.queue,
     isBlocked: safety.isBlocked,
+    notify,
   });
   const app = createApp({
     isDbConnected,
