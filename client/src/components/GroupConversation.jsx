@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { sendGroupMessage } from '../encryption/groups.js';
+import GroupAvatar from './GroupAvatar.jsx';
+import GroupDetails from './GroupDetails.jsx';
 import GroupMembers from './GroupMembers.jsx';
 
 const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
@@ -11,6 +13,7 @@ export default function GroupConversation({ chat, onBack }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef(null);
+  const readOnly = chat.whoCanSend === 'admins' && !chat.adminIds?.includes(user.id);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' });
@@ -38,11 +41,18 @@ export default function GroupConversation({ chat, onBack }) {
         <button type="button" onClick={onBack} className="cursor-pointer rounded-lg border border-line px-3 py-1 md:hidden">
           Back
         </button>
-        <div className="min-w-0">
+        <GroupAvatar chat={chat} />
+        <div className="min-w-0 flex-1">
           <h2 className="text-xl font-bold break-words">{chat.username}</h2>
+          {chat.description && <p className="text-sm break-words">{chat.description}</p>}
           <p className="text-sm break-words text-muted">Members: {chat.members.map((m) => m.username).join(', ')}</p>
         </div>
-        {!chat.removed && <GroupMembers chat={chat} />}
+        {!chat.removed && (
+          <div className="ml-auto flex gap-2">
+            <GroupDetails chat={chat} />
+            <GroupMembers chat={chat} />
+          </div>
+        )}
       </header>
 
       <ol aria-live="polite" className="flex-1 space-y-2 overflow-y-auto py-3">
@@ -59,8 +69,10 @@ export default function GroupConversation({ chat, onBack }) {
       </ol>
 
       <p role="alert" className="text-sm">{error}</p>
-      {chat.removed ? (
-        <p className="rounded-lg border border-line p-3 text-center text-muted">You are no longer in this group.</p>
+      {chat.removed || readOnly ? (
+        <p className="rounded-lg border border-line p-3 text-center text-muted">
+          {chat.removed ? 'You are no longer in this group.' : 'Only admins can send messages in this group.'}
+        </p>
       ) : (
         <form onSubmit={send} className="mt-1 flex gap-2">
           <input

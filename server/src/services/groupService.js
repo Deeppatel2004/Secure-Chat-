@@ -36,6 +36,10 @@ export function createGroupService({ User, Device, KeyPackage, Group, queue, isB
     return {
       id: String(group._id),
       name: group.name,
+      description: group.description ?? '',
+      picture: group.picture ?? '',
+      whoCanSend: group.whoCanSend ?? 'everyone',
+      whoCanEdit: group.whoCanEdit ?? 'admins',
       createdBy: group.createdBy,
       adminIds: admins(group),
       members: await people(group.memberIds),
@@ -96,6 +100,7 @@ export function createGroupService({ User, Device, KeyPackage, Group, queue, isB
     const group = await membership(me, id);
     if (!group) return 'missing';
     const myId = String(me._id);
+    if (group.whoCanSend === 'admins' && !admins(group).includes(myId)) return 'readonly';
     if (!(await activeIds(myId)).includes(input.fromDeviceId)) return 'device';
 
     const map = await owners(group);
@@ -185,5 +190,28 @@ export function createGroupService({ User, Device, KeyPackage, Group, queue, isB
     return 'ok';
   }
 
-  return { create, list, info, claim, send, add, remove, makeAdmin, leave };
+  async function setDetails(me, id, { name, description, picture }) {
+    const group = await membership(me, id);
+    if (!group) return 'missing';
+    if (group.whoCanEdit !== 'everyone' && !admins(group).includes(String(me._id))) return 'forbidden';
+    group.name = name;
+    group.description = description;
+    // Left out means "keep the current picture".
+    if (picture !== undefined) group.picture = picture;
+    await group.save();
+    announce(group.memberIds);
+    return 'ok';
+  }
+
+  async function setPermissions(me, id, { whoCanSend, whoCanEdit }) {
+    const { group, error } = await asAdmin(me, id);
+    if (error) return error;
+    group.whoCanSend = whoCanSend;
+    group.whoCanEdit = whoCanEdit;
+    await group.save();
+    announce(group.memberIds);
+    return 'ok';
+  }
+
+  return { create, list, info, claim, send, add, remove, makeAdmin, leave, setDetails, setPermissions };
 }

@@ -8,6 +8,11 @@ const OLD_GROUPS_KEPT = 10;
 const changed = () => window.dispatchEvent(new Event('chats-changed'));
 
 const membersOf = (info) => ({
+  username: info.name,
+  description: info.description,
+  picture: info.picture,
+  whoCanSend: info.whoCanSend,
+  whoCanEdit: info.whoCanEdit,
   members: info.members,
   adminIds: info.adminIds,
   createdBy: info.createdBy,
@@ -17,7 +22,6 @@ const membersOf = (info) => ({
 // A group is stored like a chat, with the group's id in place of the other person's id.
 const emptyGroup = (info) => ({
   peerId: info.id,
-  username: info.name,
   isGroup: true,
   ...membersOf(info),
   updated: Date.now(),
@@ -71,6 +75,16 @@ export async function makeAdmin(userId, roomId, memberId) {
 
 export async function leaveGroup(userId, roomId) {
   await post(`/groups/${roomId}/leave`, {});
+  await syncGroups(userId);
+}
+
+export async function saveDetails(userId, roomId, details) {
+  await post(`/groups/${roomId}/details`, details);
+  await syncGroups(userId);
+}
+
+export async function savePermissions(userId, roomId, permissions) {
+  await post(`/groups/${roomId}/permissions`, permissions);
   await syncGroups(userId);
 }
 

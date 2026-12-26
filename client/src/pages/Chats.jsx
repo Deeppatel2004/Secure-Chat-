@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import Conversation from '../components/Conversation.jsx';
+import GroupAvatar from '../components/GroupAvatar.jsx';
 import GroupConversation from '../components/GroupConversation.jsx';
 import NewGroup from '../components/NewGroup.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -64,12 +65,15 @@ export default function Chats() {
               <button
                 type="button"
                 onClick={() => setParams({ with: chat.peerId })}
-                className={`w-full cursor-pointer rounded-lg border border-line p-3 text-left ${
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line p-3 text-left ${
                   chat === selected ? 'bg-bg' : 'bg-panel'
                 }`}
               >
-                <p className="font-semibold">{chat.username}{chat.isGroup && <span className="text-sm font-normal text-muted"> · group</span>}</p>
-                <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1))}</p>
+                {chat.isGroup && <GroupAvatar chat={chat} />}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{chat.username}{chat.isGroup && <span className="text-sm font-normal text-muted"> · group</span>}</p>
+                  <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1))}</p>
+                </div>
               </button>
             </li>
           ))}

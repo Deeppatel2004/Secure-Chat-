@@ -4,9 +4,11 @@ import { checkOrigin, requireAuth } from '../middleware/security.js';
 import {
   adminSchema,
   createGroupSchema,
+  detailsSchema,
   groupClaimSchema,
   groupMessageSchema,
   memberSchema,
+  permissionsSchema,
 } from '../validation/group.js';
 
 const limiter = (limit) =>
@@ -26,6 +28,7 @@ export function groupsRouter({ groups, sessions, clientOrigin }) {
   const failures = {
     missing: [404, 'Group not found.'],
     forbidden: [403, 'Only an admin can do that.'],
+    readonly: [403, 'Only admins can send messages in this group.'],
     user: [404, 'That person cannot be changed or added.'],
     full: [409, 'A group can have 10 members at most.'],
   };
@@ -46,6 +49,18 @@ export function groupsRouter({ groups, sessions, clientOrigin }) {
     const input = adminSchema.safeParse(req.body);
     if (!input.success) return res.status(400).json({ error: 'Bad request' });
     answer(res, await groups.makeAdmin(req.user, req.params.id, input.data.userId));
+  });
+
+  router.post('/groups/:id/details', limiter(10), signedIn, async (req, res) => {
+    const input = detailsSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Check the name, description and picture.' });
+    answer(res, await groups.setDetails(req.user, req.params.id, input.data));
+  });
+
+  router.post('/groups/:id/permissions', limiter(20), signedIn, async (req, res) => {
+    const input = permissionsSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Bad request' });
+    answer(res, await groups.setPermissions(req.user, req.params.id, input.data));
   });
 
   router.post('/groups/:id/leave', limiter(20), signedIn, async (req, res) => {
@@ -85,6 +100,7 @@ export function groupsRouter({ groups, sessions, clientOrigin }) {
     if (!input.success) return res.status(400).json({ error: 'Bad request' });
     const result = await groups.send(req.user, req.params.id, input.data);
     if (result === 'missing') return res.status(404).json(notFound);
+    if (result === 'readonly') return answer(res, result);
     if (result === 'device') return res.status(403).json({ error: 'Unknown sending device.' });
     if (result === 'unreachable') return res.status(409).json({ error: 'Nobody in this group can receive right now.' });
     res.status(204).end();
