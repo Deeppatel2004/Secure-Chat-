@@ -7,6 +7,7 @@ const schema = new mongoose.Schema(
     peerId: { type: String, required: true },
     size: { type: Number, required: true },
     data: { type: Buffer, required: true },
+    once: { type: Boolean, default: false }, // deleted after the recipient downloads it
     expiresAt: { type: Date, required: true, expires: 0 },
   },
   { timestamps: true },

@@ -5,12 +5,14 @@ import { connectDb, isDbConnected } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { Attachment } from './models/Attachment.js';
 import { AuthToken } from './models/AuthToken.js';
+import { Block } from './models/Block.js';
 import { ChatItem } from './models/ChatItem.js';
 import { Contact } from './models/Contact.js';
 import { EncryptionKeyMetadata } from './models/EncryptionKeyMetadata.js';
 import { Envelope } from './models/Envelope.js';
 import { KeyPackage } from './models/KeyPackage.js';
 import { PrivacySettings } from './models/PrivacySettings.js';
+import { Report } from './models/Report.js';
 import { Session } from './models/Session.js';
 import { User } from './models/User.js';
 import { createRealtime } from './realtime/socket.js';
@@ -21,6 +23,7 @@ import { createFileService } from './services/fileService.js';
 import { createMailer } from './services/mailer.js';
 import { createPrivacyService } from './services/privacyService.js';
 import { createRelayService } from './services/relayService.js';
+import { createSafetyService } from './services/safetyService.js';
 import { createSessionService } from './services/sessionService.js';
 
 async function start() {
@@ -29,7 +32,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment, Block, Report];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -44,7 +47,8 @@ async function start() {
   const files = createFileService({ User, Attachment });
   let realtime;
   const notify = (userId) => realtime?.notify(userId);
-  const privacy = createPrivacyService({
+  const safety = createSafetyService({ User, Block, Report });
+  const basePrivacy = createPrivacyService({
     User,
     Device: EncryptionKeyMetadata,
     PrivacySettings,
@@ -52,6 +56,12 @@ async function start() {
     ChatItem,
     notify,
   });
+  // Typing signals do not pass through the web routes, so block them here.
+  const privacy = {
+    ...basePrivacy,
+    canSendTyping: async (from, to) =>
+      !(await safety.isBlocked(from, to)) && basePrivacy.canSendTyping(from, to),
+  };
   const chat = privacy.withContacts(
     createChatService({ User, Device: EncryptionKeyMetadata, KeyPackage, ChatItem, notify }),
   );
@@ -65,6 +75,7 @@ async function start() {
       chat,
       privacy,
       files,
+      safety,
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',

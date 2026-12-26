@@ -11,6 +11,7 @@ import { filesRouter } from './routes/files.js';
 import { healthRouter } from './routes/health.js';
 import { privacyRouter } from './routes/privacy.js';
 import { relayRouter } from './routes/relay.js';
+import { safetyRouter } from './routes/safety.js';
 
 export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   const app = express();
@@ -31,6 +32,8 @@ export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   app.use('/api/v1/health', healthRouter(isDbConnected));
   if (auth) app.use('/api/v1/auth', authRouter(auth));
   if (auth?.sessions) app.use('/api/v1', accountRouter(auth));
+  // First, so that blocked requests stop here.
+  if (auth?.safety) app.use('/api/v1', safetyRouter(auth));
   if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
   if (auth?.relay) app.use('/api/v1', relayRouter(auth));
   if (auth?.chat) app.use('/api/v1', chatRouter(auth));

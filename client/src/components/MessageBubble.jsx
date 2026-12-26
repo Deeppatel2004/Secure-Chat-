@@ -11,8 +11,27 @@ function Action({ children, onClick }) {
   );
 }
 
-export default function MessageBubble({ message: m, quoted, open, onToggle, onReply, onEdit, onDelete }) {
+export default function MessageBubble({ message: m, quoted, open, onToggle, onReply, onEdit, onDelete, onViewOnce }) {
   const usable = !m.deleted && !m.failed;
+
+  if (m.system) return <li className="text-center text-sm text-muted">{m.text}</li>;
+
+  let content;
+  if (m.deleted || m.failed) {
+    content = <p className="break-words italic">{m.deleted ? 'Message deleted' : m.text}</p>;
+  } else if (m.once && !m.mine) {
+    content = m.file ? (
+      <button type="button" onClick={onViewOnce} className="cursor-pointer font-semibold underline">
+        Open view once photo
+      </button>
+    ) : (
+      <p className="italic">View once photo: opened</p>
+    );
+  } else if (m.file && !m.once) {
+    content = <FileContent file={m.file} />;
+  } else {
+    content = <p className="break-words whitespace-pre-wrap">{m.text}</p>;
+  }
 
   return (
     <li className={`flex flex-col gap-1 ${m.mine ? 'items-end' : 'items-start'}`}>
@@ -22,16 +41,11 @@ export default function MessageBubble({ message: m, quoted, open, onToggle, onRe
             {!quoted ? 'Original message not available' : quoted.deleted ? 'Message deleted' : quoted.text}
           </p>
         )}
-        {m.file ? (
-          <FileContent file={m.file} />
-        ) : (
-          <p className={`break-words whitespace-pre-wrap ${m.failed || m.deleted ? 'italic' : ''}`}>
-            {m.deleted ? 'Message deleted' : m.text}
-          </p>
-        )}
+        {content}
         <p className="flex items-center justify-end gap-2 text-xs opacity-75">
           <span>
             {m.edited && !m.deleted && 'Edited · '}
+            {m.expiresAt && '⏱ '}
             {time(m.at)}
             {m.mine && ` · ${statusLabel[m.status]}`}
           </span>
@@ -44,7 +58,7 @@ export default function MessageBubble({ message: m, quoted, open, onToggle, onRe
       {open && (
         <div className="flex flex-wrap gap-1">
           {usable && <Action onClick={onReply}>Reply</Action>}
-          {usable && m.mine && !m.file && <Action onClick={onEdit}>Edit</Action>}
+          {usable && m.mine && !m.file && !m.once && <Action onClick={onEdit}>Edit</Action>}
           <Action onClick={() => onDelete(false)}>Delete for me</Action>
           {usable && m.mine && <Action onClick={() => onDelete(true)}>Delete for everyone</Action>}
         </div>

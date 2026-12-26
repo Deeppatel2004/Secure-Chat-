@@ -8,14 +8,14 @@ export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'
 
 // Every file gets its own random key. The key travels inside the encrypted message,
 // so the server stores the file but cannot open it.
-export async function encryptAndUpload(username, file) {
+export async function encryptAndUpload(username, file, once = false) {
   if (file.size === 0) throw new Error('That file is empty.');
   if (file.size > MAX_FILE_SIZE) throw new Error('Files can be 5 MB at most.');
 
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await file.arrayBuffer());
-  const { id } = await upload(`/files/to/${username}`, sealed);
+  const { id } = await upload(`/files/to/${username}${once ? '?once=1' : ''}`, sealed);
 
   return {
     id,
@@ -24,6 +24,7 @@ export async function encryptAndUpload(username, file) {
     name: file.name.slice(-200),
     mime: file.type.slice(0, 100),
     size: file.size,
+    once,
   };
 }
 
@@ -49,5 +50,6 @@ export function readFileInfo(file) {
   if (!ok) return null;
   // Removes path characters and invisible characters that can disguise a file type.
   const name = file.name.replace(/[\\/\p{Cc}\p{Cf}]/gu, '_').slice(-200) || 'file';
-  return { id: file.id, key: file.key, iv: file.iv, mime: file.mime, size: file.size, name };
+  const once = file.once === true && IMAGE_TYPES.includes(file.mime);
+  return { id: file.id, key: file.key, iv: file.iv, mime: file.mime, size: file.size, name, once };
 }

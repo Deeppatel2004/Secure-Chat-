@@ -1,6 +1,6 @@
 import { get, post } from '../services/api.js';
 import { ensureDevice, fromBase64, locked, toBase64, withDevice } from './device.js';
-import { encryptAndUpload, readFileInfo, removeFile } from './files.js';
+import { encryptAndUpload, openFile, readFileInfo, removeFile } from './files.js';
 import { listChats, loadChat, loadDevice, saveChat } from './keyStore.js';
 import { loadCrypto } from './wasm.js';
 
@@ -8,6 +8,16 @@ export { listChats, loadChat };
 
 const DAY = 24 * 60 * 60 * 1000;
 const OLD_GROUPS_KEPT = 5;
+
+// How long a disappearing message stays, in seconds.
+export const TIMERS = [
+  [0, 'Off'],
+  [60, '1 minute'],
+  [3600, '1 hour'],
+  [86400, '1 day'],
+  [604800, '1 week'],
+];
+const validTimer = (ttl) => TIMERS.some(([seconds]) => seconds === ttl);
 
 export const onChatsChanged = (listener) => {
   window.addEventListener('chats-changed', listener);
@@ -38,20 +48,31 @@ function readPayload(plain) {
 // Applies one payload to the history. "mine" says whether this account wrote it,
 // so nobody can edit or delete the other person's messages.
 function apply(chat, payload, { id, mine, at, userId }) {
+  const add = (entry) => {
+    const ttl = validTimer(payload.ttl) ? payload.ttl : 0;
+    chat.messages.push({ id, mine, at, status: 'sent', ...(ttl && { expiresAt: at + ttl * 1000 }), ...entry });
+    chat.updated = Math.max(chat.updated, at);
+  };
+
   if (payload.type === 'text' && typeof payload.text === 'string') {
-    const entry = { id, mine, at, status: 'sent', text: payload.text };
+    const entry = { text: payload.text };
     if (typeof payload.replyTo?.id === 'string') {
       entry.replyTo = { id: payload.replyTo.id, mine: payload.replyTo.author === userId };
     }
-    chat.messages.push(entry);
-    chat.updated = Math.max(chat.updated, at);
-    return;
+    return add(entry);
   }
   if (payload.type === 'file') {
     const file = readFileInfo(payload.file);
     if (!file) return;
     // "text" holds the file name, so previews and search work.
-    chat.messages.push({ id, mine, at, status: 'sent', text: file.name, file });
+    if (!file.once) return add({ text: file.name, file });
+    // The sender keeps no key, so cannot open a view-once photo again.
+    return add({ text: 'View once photo', once: true, file: mine ? { id: file.id } : file });
+  }
+  if (payload.type === 'timer' && validTimer(payload.ttl)) {
+    chat.ttl = payload.ttl;
+    const label = TIMERS.find(([seconds]) => seconds === payload.ttl)[1];
+    chat.messages.push({ id, mine, at, system: true, text: `Disappearing messages: ${label}` });
     chat.updated = Math.max(chat.updated, at);
     return;
   }
@@ -119,6 +140,8 @@ async function sendPayload(userId, peerId, payload) {
     }
 
     const id = crypto.randomUUID();
+    // New messages follow the chat's disappearing timer.
+    if (payload.type === 'text' || payload.type === 'file') payload = { ...payload, ttl: chat.ttl ?? 0 };
     try {
       await post('/chat/messages', {
         username: chat.username,
@@ -157,15 +180,56 @@ export async function deleteForEveryone(userId, peerId, message) {
   if (message.file) await removeFile(message.file.id).catch(() => {});
 }
 
-export async function sendFile(userId, peerId, chosen) {
+export const setTimer = (userId, peerId, ttl) => sendPayload(userId, peerId, { type: 'timer', ttl });
+
+export async function sendFile(userId, peerId, chosen, once = false) {
   const { username } = await loadChat(userId, peerId);
-  const file = await encryptAndUpload(username, chosen);
+  const file = await encryptAndUpload(username, chosen, once);
   try {
     await sendPayload(userId, peerId, { type: 'file', file });
   } catch (error) {
     await removeFile(file.id).catch(() => {});
     throw error;
   }
+}
+
+// Downloads a view-once photo, then forgets its key. The server deletes its copy.
+export async function openViewOnce(userId, peerId, messageId) {
+  const result = await locked(userId, async () => {
+    const chat = await loadChat(userId, peerId);
+    const message = chat.messages.find((m) => m.id === messageId && !m.mine);
+    if (!message?.file) return null;
+    let blob = null;
+    try {
+      blob = await openFile(message.file);
+    } catch (error) {
+      // Keep it for another try only if the server could not be reached.
+      if (error.status !== 404) throw error;
+    }
+    delete message.file;
+    await saveChat(userId, chat);
+    return blob;
+  });
+  changed();
+  return result;
+}
+
+// Removes messages whose time is up from this browser.
+export async function purgeExpired(userId) {
+  const files = [];
+  let removed = false;
+  await locked(userId, async () => {
+    for (const chat of await listChats(userId)) {
+      const gone = chat.messages.filter((m) => m.expiresAt <= Date.now());
+      if (gone.length === 0) continue;
+      chat.messages = chat.messages.filter((m) => !gone.includes(m));
+      await saveChat(userId, chat);
+      removed = true;
+      files.push(...gone.filter((m) => m.mine && m.file).map((m) => m.file.id));
+    }
+  });
+  if (removed) changed();
+  for (const id of files) await removeFile(id).catch(() => {});
 }
 
 // Removes it from this browser only.
@@ -252,7 +316,7 @@ export async function syncChats(userId) {
 export async function markRead(userId, peerId) {
   await locked(userId, async () => {
     const chat = await loadChat(userId, peerId);
-    const unread = chat?.messages.filter((m) => !m.mine && !m.failed && !m.readSent).slice(-100) ?? [];
+    const unread = chat?.messages.filter((m) => !m.mine && !m.failed && !m.system && !m.readSent).slice(-100) ?? [];
     if (unread.length === 0) return;
     const { deviceId } = await loadDevice(userId);
     await post('/chat/read', { username: chat.username, deviceId, clientIds: unread.map((m) => m.id) });

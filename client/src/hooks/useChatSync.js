@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { syncChats } from '../encryption/chats.js';
+import { purgeExpired, syncChats } from '../encryption/chats.js';
 import { socket } from '../services/socket.js';
 
 // Fetches new messages when the server says something is waiting.
@@ -33,8 +33,13 @@ export function useChatSync(userId, onError) {
     const timer = setInterval(sync, 60000); // in case the live connection drops
     sync();
 
+    const purge = () => purgeExpired(userId).catch(() => {});
+    purge();
+    const cleaner = setInterval(purge, 5000);
+
     return () => {
       clearInterval(timer);
+      clearInterval(cleaner);
       socket.off('connect', sync);
       socket.off('inbox', sync);
       socket.disconnect();

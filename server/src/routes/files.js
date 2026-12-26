@@ -23,7 +23,7 @@ export function filesRouter({ files, sessions, clientOrigin }) {
     if (!/^[a-z0-9_]{3,30}$/.test(username) || !Buffer.isBuffer(req.body) || req.body.length === 0) {
       return res.status(400).json({ error: 'Bad request' });
     }
-    const result = await files.save(req.user, username, req.body);
+    const result = await files.save(req.user, username, req.body, req.query.once === '1');
     if (result.error === 'missing') return res.status(404).json({ error: 'No other user has that username.' });
     if (result.error === 'quota') return res.status(409).json({ error: 'Your file storage is full. Old files are removed after 30 days.' });
     res.status(201).json({ id: result.id });

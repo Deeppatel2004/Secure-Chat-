@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { deleteForEveryone, deleteForMe, editMessage, markRead, sendFile, sendMessage } from '../encryption/chats.js';
-import { MAX_FILE_SIZE } from '../encryption/files.js';
+import { deleteForEveryone, deleteForMe, editMessage, markRead, openViewOnce, sendFile, sendMessage } from '../encryption/chats.js';
+import { IMAGE_TYPES, MAX_FILE_SIZE } from '../encryption/files.js';
 import { usePeerStatus } from '../hooks/usePeerStatus.js';
+import { get } from '../services/api.js';
 import { socket } from '../services/socket.js';
+import ChatMenu from './ChatMenu.jsx';
 import MessageBubble from './MessageBubble.jsx';
+import ViewOnce from './ViewOnce.jsx';
 
 const keyOf = (m) => `${m.mine}-${m.id}`;
 
@@ -19,6 +22,9 @@ export default function Conversation({ chat, onBack }) {
   const [action, setAction] = useState(null);
   // A chosen file waiting for the Send button.
   const [file, setFile] = useState(null);
+  const [once, setOnce] = useState(false);
+  const [viewing, setViewing] = useState('');
+  const [blocked, setBlocked] = useState(false);
   const end = useRef(null);
   const input = useRef(null);
   const lastSignal = useRef(0);
@@ -26,7 +32,7 @@ export default function Conversation({ chat, onBack }) {
 
   const query = search.trim().toLowerCase();
   // Searching happens here on your device. Nothing is sent to the server.
-  const shown = query ? chat.messages.filter((m) => !m.deleted && !m.failed && m.text.toLowerCase().includes(query)) : chat.messages;
+  const shown = query ? chat.messages.filter((m) => !m.deleted && !m.failed && !m.system && m.text.toLowerCase().includes(query)) : chat.messages;
 
   // Mark as read only while this page is actually visible.
   useEffect(() => {
@@ -41,6 +47,24 @@ export default function Conversation({ chat, onBack }) {
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' });
   }, [chat.messages.length]);
+
+  useEffect(() => {
+    get('/blocks').then((data) => setBlocked(data.blocked.includes(chat.username))).catch(() => {});
+  }, [chat.username]);
+
+  // Free the picture from memory once it is closed or the chat changes.
+  useEffect(() => () => viewing && URL.revokeObjectURL(viewing), [viewing]);
+
+  async function view(message) {
+    setError('');
+    try {
+      const blob = await openViewOnce(user.id, chat.peerId, message.id);
+      if (blob) setViewing(URL.createObjectURL(blob));
+      else setError('This photo is no longer available.');
+    } catch (e) {
+      setError(`Could not open: ${e.message}`);
+    }
+  }
 
   function type(value) {
     setText(value);
@@ -57,6 +81,7 @@ export default function Conversation({ chat, onBack }) {
     if (chosen.size > MAX_FILE_SIZE) return setError('Files can be 5 MB at most.');
     setError('');
     cancel();
+    setOnce(false);
     setFile(chosen);
   }
 
@@ -92,7 +117,7 @@ export default function Conversation({ chat, onBack }) {
     const value = text.trim();
     if (busy) return;
     if (file) {
-      if (await run(() => sendFile(user.id, chat.peerId, file))) setFile(null);
+      if (await run(() => sendFile(user.id, chat.peerId, file, once && IMAGE_TYPES.includes(file.type)))) setFile(null);
       return;
     }
     if (!value) return;
@@ -135,6 +160,7 @@ export default function Conversation({ chat, onBack }) {
           placeholder="Search messages"
           className="w-full rounded-lg border border-line bg-panel px-3 py-1 sm:w-48"
         />
+        <ChatMenu chat={chat} blocked={blocked} onBlockedChange={setBlocked} />
       </header>
 
       <ol aria-live="polite" className="flex-1 space-y-2 overflow-y-auto py-3">
@@ -148,6 +174,7 @@ export default function Conversation({ chat, onBack }) {
             onReply={() => begin('reply', m)}
             onEdit={() => begin('edit', m)}
             onDelete={(everyone) => remove(m, everyone)}
+            onViewOnce={() => view(m)}
           />
         ))}
         {query && shown.length === 0 && <li className="text-center text-muted">No messages found.</li>}
@@ -170,30 +197,41 @@ export default function Conversation({ chat, onBack }) {
           <p className="min-w-0 flex-1 truncate">
             {busy ? 'Encrypting and sending' : 'File to send'}: {file.name}
           </p>
+          {IMAGE_TYPES.includes(file.type) && (
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={once} disabled={busy} onChange={(e) => setOnce(e.target.checked)} />
+              View once
+            </label>
+          )}
           <button type="button" disabled={busy} onClick={() => setFile(null)} className="cursor-pointer underline">
             Cancel
           </button>
         </div>
       )}
-      <form onSubmit={send} className="mt-1 flex gap-2">
-        <label className="cursor-pointer rounded-lg border border-line bg-panel px-3 py-2 focus-within:outline-2">
-          Attach
-          <input type="file" onChange={choose} disabled={busy} className="sr-only" />
-        </label>
-        <input
-          ref={input}
-          value={text}
-          onChange={(e) => type(e.target.value)}
-          disabled={Boolean(file)}
-          maxLength={2000}
-          aria-label="Message"
-          placeholder="Write a message"
-          className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 py-2"
-        />
-        <button type="submit" disabled={busy} className="cursor-pointer rounded-lg bg-accent px-4 py-2 font-semibold text-panel disabled:opacity-60">
-          {action?.type === 'edit' ? 'Save' : 'Send'}
-        </button>
-      </form>
+      {blocked ? (
+        <p className="rounded-lg border border-line p-3 text-center text-muted">You blocked {chat.username}. Unblock to send messages.</p>
+      ) : (
+        <form onSubmit={send} className="mt-1 flex gap-2">
+          <label className="cursor-pointer rounded-lg border border-line bg-panel px-3 py-2 focus-within:outline-2">
+            Attach
+            <input type="file" onChange={choose} disabled={busy} className="sr-only" />
+          </label>
+          <input
+            ref={input}
+            value={text}
+            onChange={(e) => type(e.target.value)}
+            disabled={Boolean(file)}
+            maxLength={2000}
+            aria-label="Message"
+            placeholder="Write a message"
+            className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-3 py-2"
+          />
+          <button type="submit" disabled={busy} className="cursor-pointer rounded-lg bg-accent px-4 py-2 font-semibold text-panel disabled:opacity-60">
+            {action?.type === 'edit' ? 'Save' : 'Send'}
+          </button>
+        </form>
+      )}
+      {viewing && <ViewOnce url={viewing} onClose={() => setViewing('')} />}
     </section>
   );
 }
