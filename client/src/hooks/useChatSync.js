@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { purgeExpired, syncChats } from '../encryption/chats.js';
+import { syncGroups } from '../encryption/groups.js';
 import { socket } from '../services/socket.js';
 
 // Fetches new messages when the server says something is waiting.
@@ -17,6 +18,7 @@ export function useChatSync(userId, onError) {
       try {
         do {
           again = false;
+          await syncGroups(userId);
           await syncChats(userId);
         } while (again);
         onError('');

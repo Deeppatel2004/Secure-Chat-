@@ -2,7 +2,9 @@
 export function fakeModel() {
   const rows = [];
   let nextId = 1;
-  const matches = (row, query) => Object.entries(query).every(([key, value]) => row[key] === value);
+  // Like MongoDB, a list field matches if it contains the value.
+  const matches = (row, query) =>
+    Object.entries(query).every(([key, value]) => (Array.isArray(row[key]) ? row[key].includes(value) : row[key] === value));
   const wrap = (data) => ({ emailVerifiedAt: null, ...data, _id: String(nextId++), async save() {} });
 
   return {
@@ -25,7 +27,7 @@ export function fakeModel() {
       const i = rows.findIndex((row) => matches(row, query));
       if (i >= 0) rows.splice(i, 1);
     },
-        async findOneAndDelete(query) {
+    async findOneAndDelete(query) {
       const i = rows.findIndex((row) => matches(row, query));
       return i >= 0 ? rows.splice(i, 1)[0] : null;
     },

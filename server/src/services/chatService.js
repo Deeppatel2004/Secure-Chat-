@@ -100,6 +100,7 @@ export function createChatService({ User, Device, KeyPackage, ChatItem, notify =
         peerId: i.peerId,
         peerUsername: i.peerUsername,
         clientId: i.clientId,
+        roomId: i.roomId,
         groupId: i.groupId,
         welcome: i.welcome,
         message: i.message,
@@ -112,7 +113,8 @@ export function createChatService({ User, Device, KeyPackage, ChatItem, notify =
     const items = await ChatItem.find({ toUserId: String(me._id), toDeviceId: deviceId });
     for (const item of items.filter((i) => ids.includes(String(i._id)))) {
       await ChatItem.deleteOne({ _id: item._id });
-      if (item.kind !== 'message' || item.fromUserId === String(me._id)) continue;
+      // Groups do not have delivery receipts yet.
+      if (item.kind !== 'message' || item.roomId || item.fromUserId === String(me._id)) continue;
       await queue({
         kind: 'delivered',
         toUserId: item.fromUserId,
@@ -127,5 +129,5 @@ export function createChatService({ User, Device, KeyPackage, ChatItem, notify =
     }
   }
 
-  return { lookup, claim, send, inbox, ack };
+  return { lookup, claim, send, inbox, ack, queue };
 }

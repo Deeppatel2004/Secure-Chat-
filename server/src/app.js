@@ -8,6 +8,7 @@ import { authRouter } from './routes/auth.js';
 import { chatRouter } from './routes/chat.js';
 import { devicesRouter } from './routes/devices.js';
 import { filesRouter } from './routes/files.js';
+import { groupsRouter } from './routes/groups.js';
 import { healthRouter } from './routes/health.js';
 import { privacyRouter } from './routes/privacy.js';
 import { relayRouter } from './routes/relay.js';
@@ -32,13 +33,16 @@ export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   app.use('/api/v1/health', healthRouter(isDbConnected));
   if (auth) app.use('/api/v1/auth', authRouter(auth));
   if (auth?.sessions) app.use('/api/v1', accountRouter(auth));
+
   // First, so that blocked requests stop here.
   if (auth?.safety) app.use('/api/v1', safetyRouter(auth));
   if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
+
   if (auth?.relay) app.use('/api/v1', relayRouter(auth));
   if (auth?.chat) app.use('/api/v1', chatRouter(auth));
   if (auth?.privacy) app.use('/api/v1', privacyRouter(auth));
   if (auth?.files) app.use('/api/v1', filesRouter(auth));
+  if (auth?.groups) app.use('/api/v1', groupsRouter(auth));
 
   app.use(notFound);
   app.use(errorHandler);

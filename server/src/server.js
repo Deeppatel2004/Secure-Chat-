@@ -10,6 +10,7 @@ import { ChatItem } from './models/ChatItem.js';
 import { Contact } from './models/Contact.js';
 import { EncryptionKeyMetadata } from './models/EncryptionKeyMetadata.js';
 import { Envelope } from './models/Envelope.js';
+import { Group } from './models/Group.js';
 import { KeyPackage } from './models/KeyPackage.js';
 import { PrivacySettings } from './models/PrivacySettings.js';
 import { Report } from './models/Report.js';
@@ -20,6 +21,7 @@ import { createAuthService } from './services/authService.js';
 import { createChatService } from './services/chatService.js';
 import { createDeviceService } from './services/deviceService.js';
 import { createFileService } from './services/fileService.js';
+import { createGroupService } from './services/groupService.js';
 import { createMailer } from './services/mailer.js';
 import { createPrivacyService } from './services/privacyService.js';
 import { createRelayService } from './services/relayService.js';
@@ -32,7 +34,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment, Block, Report];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment, Block, Report, Group];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -65,6 +67,14 @@ async function start() {
   const chat = privacy.withContacts(
     createChatService({ User, Device: EncryptionKeyMetadata, KeyPackage, ChatItem, notify }),
   );
+  const groups = createGroupService({
+    User,
+    Device: EncryptionKeyMetadata,
+    KeyPackage,
+    Group,
+    queue: chat.queue,
+    isBlocked: safety.isBlocked,
+  });
   const app = createApp({
     isDbConnected,
     auth: {
@@ -76,6 +86,7 @@ async function start() {
       privacy,
       files,
       safety,
+      groups,
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',

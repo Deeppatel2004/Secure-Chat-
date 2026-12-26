@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-// Something waiting for one device: an encrypted message or a delivery receipt.
+// Something waiting for one device: an encrypted message, or a delivery or read receipt.
 // The server cannot read message contents.
 const schema = new mongoose.Schema(
   {
@@ -13,6 +13,7 @@ const schema = new mongoose.Schema(
     peerId: { type: String, required: true },
     peerUsername: { type: String, required: true },
     clientId: { type: String, required: true },
+    roomId: { type: String }, // set only for group messages
     groupId: { type: String },
     welcome: { type: String, maxlength: 60000 },
     message: { type: String, maxlength: 20000 },

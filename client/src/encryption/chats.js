@@ -1,6 +1,7 @@
 import { get, post } from '../services/api.js';
 import { ensureDevice, fromBase64, locked, toBase64, withDevice } from './device.js';
 import { encryptAndUpload, openFile, readFileInfo, removeFile } from './files.js';
+import { handleGroupItem } from './groups.js';
 import { listChats, loadChat, loadDevice, saveChat } from './keyStore.js';
 import { loadCrypto } from './wasm.js';
 
@@ -303,7 +304,7 @@ export async function syncChats(userId) {
     ({ items } = await get(`${path}/messages`));
     if (items.length === 0) return;
     await withDevice(userId, async (client) => {
-      for (const item of items) await handle(client, userId, deviceId, item);
+    for (const item of items) await (item.roomId ? handleGroupItem : handle)(client, userId, deviceId, item);
     });
     // Only after the keys and history are safely saved.
     await post(`${path}/ack`, { ids: items.map((i) => i.id) });

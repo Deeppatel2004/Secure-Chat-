@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import Conversation from '../components/Conversation.jsx';
+import GroupConversation from '../components/GroupConversation.jsx';
+import NewGroup from '../components/NewGroup.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
 
@@ -53,6 +55,7 @@ export default function Chats() {
           </button>
         </form>
         <p role="alert" className="mt-2 text-sm">{error}</p>
+        <NewGroup onCreated={(id) => setParams({ with: id })} />
         {chats?.length === 0 && <p className="mt-2 text-muted">No chats yet. Enter a username above.</p>}
 
         <ul className="mt-2 space-y-1 overflow-y-auto">
@@ -65,7 +68,7 @@ export default function Chats() {
                   chat === selected ? 'bg-bg' : 'bg-panel'
                 }`}
               >
-                <p className="font-semibold">{chat.username}</p>
+                <p className="font-semibold">{chat.username}{chat.isGroup && <span className="text-sm font-normal text-muted"> · group</span>}</p>
                 <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1))}</p>
               </button>
             </li>
@@ -73,7 +76,9 @@ export default function Chats() {
         </ul>
       </section>
 
-      {selected ? (
+      {selected?.isGroup ? (
+        <GroupConversation key={selected.peerId} chat={selected} onBack={() => setParams({})} />
+      ) : selected ? (
         <Conversation key={selected.peerId} chat={selected} onBack={() => setParams({})} />
       ) : (
         <p className="m-auto hidden text-muted md:block">Choose a chat.</p>
