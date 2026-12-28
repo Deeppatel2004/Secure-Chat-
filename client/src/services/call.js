@@ -1,10 +1,9 @@
+import { get } from './api.js';
+import { hideIp } from './callPrefs.js';
 import { socket } from './socket.js';
 
-// One voice call at a time. The audio goes directly between the two browsers,
-// encrypted by WebRTC. The server only passes the setup messages.
-
-// Empty list: works on the same computer or local network. STUN/TURN come in 8C.
-const rtcConfig = { iceServers: [] };
+// One voice call at a time. The audio goes between the two browsers, directly or
+// through a TURN relay, encrypted by WebRTC. The server only passes setup messages.
 
 const messages = {
   offline: 'They are offline.',
@@ -19,13 +18,14 @@ const messages = {
   gone: 'That call is no longer available.',
   lost: 'The connection was lost.',
   noconnect: 'Could not connect the call.',
+  norelay: 'Hiding your IP needs a TURN server, and none is available. Change this in Settings.',
   microphone: 'No microphone access. Allow it in your browser and try again.',
   failed: 'The call failed.',
 };
 
-const idle = { status: 'idle', name: '', note: '', remote: null, muted: false, since: null };
+const idle = { status: 'idle', name: '', note: '', remote: null, muted: false, since: null, route: '' };
 let state = idle;
-let call = null; // the running call: { id, pc, stream, waiting, queue }
+let call = null; // the running call: { id, pc, stream, config, waiting, queue }
 let timer;
 const listeners = new Set();
 
@@ -42,13 +42,14 @@ export function subscribeCall(listener) {
 
 function newCall(id = null) {
   clearTimeout(timer);
-  call = { id, pc: null, stream: null, waiting: [], queue: Promise.resolve() };
+  call = { id, pc: null, stream: null, config: null, waiting: [], queue: Promise.resolve() };
   return call;
 }
 
 // Releases the microphone and shows why the call stopped.
 function finish(reason) {
   if (!call) return;
+  clearTimeout(call.connectTimer);
   call.pc?.close();
   call.stream?.getTracks().forEach((track) => track.stop());
   call = null;
@@ -88,9 +89,34 @@ async function openMicrophone(current) {
   current.stream = stream;
 }
 
+// Which STUN/TURN servers to use. Returns an error code, or nothing if all is well.
+async function loadServers(current) {
+  const { iceServers = [] } = await get('/calls/ice').catch(() => ({}));
+  const relayOnly = hideIp();
+  const hasRelay = iceServers.some((server) => [server.urls].flat().some((url) => /^turns?:/.test(url)));
+  // Never fall back to a direct connection when the user asked to hide their address.
+  if (relayOnly && !hasRelay) return 'norelay';
+  current.config = { iceServers, iceTransportPolicy: relayOnly ? 'relay' : 'all' };
+}
+
+// Is the audio going straight to the other browser, or through a relay?
+async function findRoute(pc) {
+  const stats = await pc.getStats();
+  let pair;
+  stats.forEach((report) => {
+    if (report.type === 'transport') pair = stats.get(report.selectedCandidatePairId) ?? pair;
+    if (report.type === 'candidate-pair' && report.selected) pair = report; // Firefox
+  });
+  if (!pair) return '';
+  const relayed = [pair.localCandidateId, pair.remoteCandidateId].some((id) => stats.get(id)?.candidateType === 'relay');
+  return relayed ? 'Through a relay' : 'Direct connection';
+}
+
 function connect(current) {
-  const pc = new RTCPeerConnection(rtcConfig);
+  const pc = new RTCPeerConnection(current.config);
   current.pc = pc;
+  // Do not stay on "Connecting" for ever.
+  current.connectTimer = setTimeout(() => fail(current, 'noconnect'), 20_000);
   current.stream.getTracks().forEach((track) => pc.addTrack(track, current.stream));
   pc.onicecandidate = ({ candidate }) => {
     if (candidate && current === call) socket.emit('call:signal', { callId: current.id, candidate: candidate.toJSON() });
@@ -100,7 +126,13 @@ function connect(current) {
   };
   pc.onconnectionstatechange = () => {
     if (current !== call) return;
-    if (pc.connectionState === 'connected') update({ status: 'connected', since: state.since ?? Date.now() });
+    if (pc.connectionState === 'connected') {
+      clearTimeout(current.connectTimer);
+      update({ status: 'connected', since: state.since ?? Date.now() });
+      findRoute(pc)
+        .then((route) => current === call && update({ route }))
+        .catch(() => {});
+    }
     if (pc.connectionState === 'failed') fail(current, 'noconnect');
   };
 }
@@ -116,6 +148,9 @@ export async function startCall(userId, name) {
     return fail(current, 'microphone');
   }
   if (current !== call) return;
+  const problem = await loadServers(current);
+  if (current !== call) return;
+  if (problem) return finish(problem);
   try {
     const answer = await ask('call:start', userId);
     if (current !== call) {
@@ -140,6 +175,9 @@ export async function acceptCall() {
     return fail(current, 'microphone');
   }
   if (current !== call) return;
+  const problem = await loadServers(current);
+  if (current !== call) return;
+  if (problem) return fail(current, problem);
   try {
     connect(current);
     const answer = await ask('call:accept', current.id);
