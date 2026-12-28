@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { listChats, onChatsChanged } from '../encryption/chats.js';
+import { useCallHistory } from '../hooks/useCallHistory.js';
 import { unreadCount } from '../encryption/unread.js';
 import { enabled, setEnabled, supported } from '../services/notifications.js';
 
 export default function Notifications() {
   const { user } = useAuth();
+  const { calls } = useCallHistory();
+  const missed = calls?.filter((c) => c.unseen) ?? [];
   const [chats, setChats] = useState(null);
   const [on, setOn] = useState(enabled);
   const [error, setError] = useState('');
@@ -45,6 +48,12 @@ export default function Notifications() {
         Notifications show no names or message text. They work only while SecureChat is open in a tab.
       </p>
       <p role="alert" className="mt-2 text-sm">{error}</p>
+
+      {missed.length > 0 && (
+        <Link to="/calls" className="mt-4 block rounded-lg border border-line bg-panel p-3 font-semibold">
+          {missed.length === 1 ? `1 missed call from ${missed[0].username}` : `${missed.length} missed calls`}
+        </Link>
+      )}
 
       <h2 className="mt-4 text-xl font-bold">Unread</h2>
       {chats && unread.length === 0 && <p className="text-muted">You are all caught up.</p>}

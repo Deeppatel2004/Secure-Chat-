@@ -7,6 +7,7 @@ import CallPanel from '../components/CallPanel.jsx';
 
 const links = [
   { to: '/', label: 'Chats' },
+  { to: '/calls', label: 'Calls' },
   { to: '/notifications', label: 'Notifications' },
   { to: '/secure-test', label: 'Encrypted test' },
   { to: '/settings', label: 'Settings' },
