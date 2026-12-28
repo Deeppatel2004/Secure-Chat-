@@ -7,8 +7,8 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
   const room = (userId) => `user:${userId}`;
   const busy = (userId) => [...calls.values()].some((c) => c.callerId === userId || c.calleeId === userId);
 
-  function log(callerId, calleeId, outcome, startedAt, seconds = 0) {
-    record({ callerId, calleeId, outcome, startedAt: new Date(startedAt), seconds });
+  function log({ callerId, calleeId, video, startedAt }, outcome, seconds = 0) {
+    record({ callerId, calleeId, video, outcome, startedAt: new Date(startedAt), seconds });
   }
 
   // Ends a call and writes it into the history.
@@ -18,12 +18,12 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
     clearTimeout(call.timer);
     calls.delete(callId);
     const seconds = call.answeredAt ? Math.round((Date.now() - call.answeredAt) / 1000) : 0;
-    log(call.callerId, call.calleeId, call.answeredAt ? 'answered' : outcome, call.startedAt, seconds);
+    log(call, call.answeredAt ? 'answered' : outcome, seconds);
   }
 
   const tell = (to, callId, reason, except) => emit(to, 'call:ended', { callId, reason }, except);
 
-  async function start({ userId, username, socketId }, to) {
+  async function start({ userId, username, socketId }, to, video = false) {
     if (typeof to !== 'string' || to.length > 40 || to === userId || !(await canCall(userId, to))) {
       return { error: 'unavailable' };
     }
@@ -31,7 +31,7 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
     if (busy(userId)) return { error: 'busy-self' };
     const reason = !isOnline(to) ? 'offline' : busy(to) ? 'busy' : null;
     if (reason) {
-      log(userId, to, 'missed', Date.now());
+      log({ callerId: userId, calleeId: to, video, startedAt: Date.now() }, 'missed');
       return { error: reason };
     }
 
@@ -41,8 +41,8 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
       tell(room(to), callId, 'noanswer');
       close(callId, 'missed');
     }, ringMs);
-    calls.set(callId, { callerId: userId, callerSocket: socketId, calleeId: to, calleeSocket: null, timer, signals: 0, startedAt: Date.now() });
-    emit(room(to), 'call:incoming', { callId, from: userId, name: username });
+    calls.set(callId, { callerId: userId, callerSocket: socketId, calleeId: to, calleeSocket: null, video, timer, signals: 0, startedAt: Date.now() });
+    emit(room(to), 'call:incoming', { callId, from: userId, name: username, video });
     return { callId };
   }
 
@@ -62,9 +62,9 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
     const call = calls.get(callId);
     if (!call?.calleeSocket || ![call.callerSocket, call.calleeSocket].includes(socketId)) return;
 
-    const { description, candidate } = data ?? {};
+    const { description, candidate, camera } = data ?? {};
     let clean;
-    if (['offer', 'answer'].includes(description?.type) && typeof description.sdp === 'string' && description.sdp.length <= 15_000) {
+    if (['offer', 'answer'].includes(description?.type) && typeof description.sdp === 'string' && description.sdp.length <= 19_000) {
       clean = { description: { type: description.type, sdp: description.sdp } };
     } else if (typeof candidate?.candidate === 'string' && candidate.candidate.length <= 1000) {
       clean = {
@@ -74,8 +74,10 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
           sdpMLineIndex: Number.isInteger(candidate.sdpMLineIndex) ? candidate.sdpMLineIndex : null,
         },
       };
+    } else if (typeof camera === 'boolean') {
+      clean = { camera }; // so the other screen can say "camera off"
     }
-    if (!clean || (call.signals += 1) > 200) return;
+    if (!clean || (call.signals += 1) > 500) return;
     const other = socketId === call.callerSocket ? call.calleeSocket : call.callerSocket;
     emit(other, 'call:signal', { callId, ...clean });
   }

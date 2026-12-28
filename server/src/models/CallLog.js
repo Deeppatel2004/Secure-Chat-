@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   outcome: { type: String, enum: ['answered', 'missed', 'declined'], required: true },
   startedAt: { type: Date, required: true },
   seconds: { type: Number, default: 0 },
+    video: { type: Boolean, default: false },
   seen: { type: Boolean, default: false }, // has the called person seen a missed call?
 });
 // MongoDB deletes entries by itself after 90 days.

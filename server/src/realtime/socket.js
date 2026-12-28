@@ -7,7 +7,7 @@ import { createCalls } from './calls.js';
 export function createRealtime(server, { sessions, clientOrigin, privacy, canCall, record }) {
   const io = new Server(server, {
     serveClient: false,
-    maxHttpBufferSize: 20_000, // call setup messages are a few thousand characters
+    maxHttpBufferSize: 30_000, // video call setup messages can be long
     // Refuse connections started by other websites.
     allowRequest: (req, done) => done(null, !req.headers.origin || req.headers.origin === clientOrigin),
   });
@@ -68,10 +68,10 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
         }
       });
 
-    handle('call:start', (to) => {
+    handle('call:start', (value) => {
       if (Date.now() - lastCall < 2000) return { error: 'too-fast' };
       lastCall = Date.now();
-      return calls.start(me, to);
+      return calls.start(me, value?.to ?? value, value?.video === true);
     });
     handle('call:accept', (callId) => calls.accept(me, callId));
     socket.on('call:signal', (message) => calls.signal(me, message?.callId, message));

@@ -30,6 +30,7 @@ export function createCallService({ CallLog, User, changed = () => {} }) {
         username: names.get(peerId),
         outgoing,
         outcome: row.outcome,
+        video: Boolean(row.video),
         startedAt: row.startedAt,
         seconds: row.seconds,
         unseen: !outgoing && row.outcome === 'missed' && !row.seen,
