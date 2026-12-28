@@ -2,14 +2,23 @@ import { randomUUID } from 'node:crypto';
 
 // Keeps track of who is calling whom. It passes connection messages along and
 // never receives any audio. Calls are kept in memory, so a restart ends them.
-export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = randomUUID }) {
+export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs = 30_000, newId = randomUUID }) {
   const calls = new Map();
   const room = (userId) => `user:${userId}`;
   const busy = (userId) => [...calls.values()].some((c) => c.callerId === userId || c.calleeId === userId);
 
-  function close(callId) {
-    clearTimeout(calls.get(callId)?.timer);
+  function log(callerId, calleeId, outcome, startedAt, seconds = 0) {
+    record({ callerId, calleeId, outcome, startedAt: new Date(startedAt), seconds });
+  }
+
+  // Ends a call and writes it into the history.
+  function close(callId, outcome) {
+    const call = calls.get(callId);
+    if (!call) return;
+    clearTimeout(call.timer);
     calls.delete(callId);
+    const seconds = call.answeredAt ? Math.round((Date.now() - call.answeredAt) / 1000) : 0;
+    log(call.callerId, call.calleeId, call.answeredAt ? 'answered' : outcome, call.startedAt, seconds);
   }
 
   const tell = (to, callId, reason, except) => emit(to, 'call:ended', { callId, reason }, except);
@@ -18,18 +27,21 @@ export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = 
     if (typeof to !== 'string' || to.length > 40 || to === userId || !(await canCall(userId, to))) {
       return { error: 'unavailable' };
     }
-    if (!isOnline(to)) return { error: 'offline' };
     // Checked after the waiting above, so two calls cannot both get through.
     if (busy(userId)) return { error: 'busy-self' };
-    if (busy(to)) return { error: 'busy' };
+    const reason = !isOnline(to) ? 'offline' : busy(to) ? 'busy' : null;
+    if (reason) {
+      log(userId, to, 'missed', Date.now());
+      return { error: reason };
+    }
 
     const callId = newId();
     const timer = setTimeout(() => {
       tell(socketId, callId, 'noanswer');
       tell(room(to), callId, 'noanswer');
-      close(callId);
+      close(callId, 'missed');
     }, ringMs);
-    calls.set(callId, { callerId: userId, callerSocket: socketId, calleeId: to, calleeSocket: null, timer, signals: 0 });
+    calls.set(callId, { callerId: userId, callerSocket: socketId, calleeId: to, calleeSocket: null, timer, signals: 0, startedAt: Date.now() });
     emit(room(to), 'call:incoming', { callId, from: userId, name: username });
     return { callId };
   }
@@ -39,6 +51,7 @@ export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = 
     if (!call || call.calleeId !== userId || call.calleeSocket) return { error: 'gone' };
     clearTimeout(call.timer);
     call.calleeSocket = socketId;
+    call.answeredAt = Date.now();
     emit(call.callerSocket, 'call:accepted', { callId });
     tell(room(userId), callId, 'elsewhere', socketId); // stop ringing in other tabs
     return { ok: true };
@@ -71,6 +84,7 @@ export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = 
   function end({ userId, socketId }, callId) {
     const call = calls.get(callId);
     if (!call) return;
+    let outcome = 'missed';
     if (socketId === call.callerSocket) {
       tell(call.calleeSocket ?? room(call.calleeId), callId, call.calleeSocket ? 'ended' : 'cancelled');
     } else if (socketId === call.calleeSocket) {
@@ -78,10 +92,11 @@ export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = 
     } else if (userId === call.calleeId && !call.calleeSocket) {
       tell(call.callerSocket, callId, 'rejected');
       tell(room(userId), callId, 'elsewhere', socketId);
+      outcome = 'declined';
     } else {
       return; // not part of this call
     }
-    close(callId);
+    close(callId, outcome);
   }
 
   // A closed tab or lost connection ends the calls it was part of.
@@ -91,7 +106,7 @@ export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = 
       else if (socketId === call.calleeSocket) end({ userId, socketId }, callId);
       else if (userId === call.calleeId && !call.calleeSocket && !isOnline(userId)) {
         tell(call.callerSocket, callId, 'offline');
-        close(callId);
+        close(callId, 'missed');
       }
     }
   }

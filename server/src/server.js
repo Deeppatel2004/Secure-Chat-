@@ -5,6 +5,7 @@ import { connectDb, isDbConnected } from './config/db.js';
 import { loadEnv } from './config/env.js';
 import { Attachment } from './models/Attachment.js';
 import { AuthToken } from './models/AuthToken.js';
+import { CallLog } from './models/CallLog.js';
 import { Block } from './models/Block.js';
 import { ChatItem } from './models/ChatItem.js';
 import { Contact } from './models/Contact.js';
@@ -18,6 +19,7 @@ import { Session } from './models/Session.js';
 import { User } from './models/User.js';
 import { createRealtime } from './realtime/socket.js';
 import { createAuthService } from './services/authService.js';
+import { createCallService } from './services/callService.js';
 import { createChatService } from './services/chatService.js';
 import { createDeviceService } from './services/deviceService.js';
 import { createFileService } from './services/fileService.js';
@@ -34,7 +36,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment, Block, Report, Group];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment, Block, Report, Group, CallLog];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -76,6 +78,7 @@ async function start() {
     isBlocked: safety.isBlocked,
     notify,
   });
+  const callHistory = createCallService({ CallLog, User, changed: (userId) => realtime?.callsChanged(userId) });
   const app = createApp({
     isDbConnected,
     auth: {
@@ -88,6 +91,7 @@ async function start() {
       files,
       safety,
       groups,
+      callHistory,
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',
@@ -97,7 +101,7 @@ async function start() {
   // You can call someone who has messaged you, unless either of you blocked the other.
   const canCall = async (from, to) =>
     !(await safety.isBlocked(from, to)) && Boolean(await Contact.findOne({ ownerId: to, contactId: from }));
-  realtime = createRealtime(server, { sessions, privacy, canCall, clientOrigin: env.CLIENT_ORIGIN });
+  realtime = createRealtime(server, { sessions, privacy, canCall, record: callHistory.record, clientOrigin: env.CLIENT_ORIGIN });
   server.on('error', (error) => {
     console.error(`Could not start: ${error.message}`);
     process.exit(1);

@@ -4,7 +4,7 @@ import { createCalls } from './calls.js';
 
 // Sends small signals only ("something is waiting", "is typing", call setup).
 // Never message contents or audio.
-export function createRealtime(server, { sessions, clientOrigin, privacy, canCall }) {
+export function createRealtime(server, { sessions, clientOrigin, privacy, canCall, record }) {
   const io = new Server(server, {
     serveClient: false,
     maxHttpBufferSize: 20_000, // call setup messages are a few thousand characters
@@ -18,6 +18,7 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
   const calls = createCalls({
     isOnline,
     canCall,
+    record,
     emit: (to, event, payload, except) => {
       const target = io.to(to);
       (except ? target.except(except) : target).emit(event, payload);
@@ -86,6 +87,7 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
 
   return {
     notify: (userId) => io.to(room(userId)).emit('inbox'),
+    callsChanged: (userId) => io.to(room(userId)).emit('calls'),
     isOnline,
     close: () => io.close(),
   };

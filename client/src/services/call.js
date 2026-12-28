@@ -23,7 +23,7 @@ const messages = {
   failed: 'The call failed.',
 };
 
-const idle = { status: 'idle', name: '', note: '', remote: null };
+const idle = { status: 'idle', name: '', note: '', remote: null, muted: false, since: null };
 let state = idle;
 let call = null; // the running call: { id, pc, stream, waiting, queue }
 let timer;
@@ -55,6 +55,17 @@ function finish(reason) {
   if (!reason) return update(idle);
   update({ status: 'ended', note: messages[reason] ?? messages.failed, remote: null });
   timer = setTimeout(() => update(idle), 4000);
+}
+
+// Muting sends silence. The microphone stays reserved until the call ends.
+export function toggleMute() {
+  const tracks = call?.stream?.getAudioTracks();
+  if (!tracks?.length) return;
+  const muted = !state.muted;
+  tracks.forEach((track) => {
+    track.enabled = !muted;
+  });
+  update({ muted });
 }
 
 export function hangUp() {
@@ -89,7 +100,7 @@ function connect(current) {
   };
   pc.onconnectionstatechange = () => {
     if (current !== call) return;
-    if (pc.connectionState === 'connected') update({ status: 'connected' });
+    if (pc.connectionState === 'connected') update({ status: 'connected', since: state.since ?? Date.now() });
     if (pc.connectionState === 'failed') fail(current, 'noconnect');
   };
 }
