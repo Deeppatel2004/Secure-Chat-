@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { acceptCall, getCall, hangUp, subscribeCall, toggleMute } from '../services/call.js';
+import { acceptCall, getCall, hangUp, subscribeCall, toggleCamera, toggleMute } from '../services/call.js';
 import { duration } from '../services/format.js';
+import CallVideo from './CallVideo.jsx';
 
-const button = 'cursor-pointer rounded-lg border border-line px-4 py-2 font-semibold';
+const button = 'cursor-pointer rounded-lg border border-line px-3 py-2 font-semibold';
 
 function Timer({ since }) {
   const [now, setNow] = useState(Date.now);
@@ -15,8 +16,12 @@ function Timer({ since }) {
 
 // Shows the current call on every page and plays the other person's voice.
 export default function CallPanel() {
-  const { status, name, note, remote, muted, since, route } = useSyncExternalStore(subscribeCall, getCall);
+  const call = useSyncExternalStore(subscribeCall, getCall);
+  const { status, name, note, remote, muted, since, route, video, local, camera, peerCamera, warning } = call;
   const audio = useRef(null);
+  const panel = useRef(null);
+  const bigVideo = useRef(null);
+  const connected = status === 'connected';
 
   useEffect(() => {
     if (!audio.current) return;
@@ -24,37 +29,89 @@ export default function CallPanel() {
     if (remote) audio.current.play().catch(() => {});
   }, [remote]);
 
-  // Logging out ends the call and releases the microphone.
+  // Logging out ends the call and releases the microphone and camera.
   useEffect(() => () => hangUp(), []);
 
+  // Leave fullscreen and picture-in-picture when the call is over.
+  useEffect(() => {
+    if (status !== 'ended' && status !== 'idle') return;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+  }, [status]);
+
+  const kind = video ? 'video ' : '';
   const title = {
-    calling: `Calling ${name}...`,
-    ringing: `${name} is calling you`,
+    calling: `${video ? 'Video calling' : 'Calling'} ${name}...`,
+    ringing: `${name} is ${kind}calling you`,
     connecting: `Connecting to ${name}...`,
-    connected: `In a call with ${name}`,
+    connected: `In a ${kind}call with ${name}`,
     ended: note,
   }[status];
+
+  const fullscreen = () =>
+    document.fullscreenElement ? document.exitFullscreen() : panel.current.requestFullscreen().catch(() => {});
+  const popOut = () => bigVideo.current?.requestPictureInPicture().catch(() => {});
 
   return (
     <>
       <audio ref={audio} autoPlay />
       {status !== 'idle' && (
         <section
-          aria-label="Voice call"
-          className="fixed top-4 right-4 left-4 z-20 rounded-2xl border border-line bg-panel p-4 shadow-lg md:top-auto md:bottom-4 md:left-auto md:w-80"
+          ref={panel}
+          aria-label="Call"
+          className={`fixed top-4 right-4 left-4 z-20 flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto rounded-2xl border border-line bg-panel p-4 shadow-lg md:top-auto md:bottom-4 md:left-auto ${video ? 'md:w-[32rem]' : 'md:w-80'}`}
         >
           <p role="status" className="font-semibold">{title}</p>
-          {status === 'connected' && <Timer since={since} />}
-          {status === 'connected' && route && <p className="text-sm text-muted">{route}</p>}
-          {status !== 'ended' && (
-            <div className="mt-3 flex gap-2">
-              {status === 'ringing' && (
-                <button type="button" onClick={acceptCall} className={`${button} bg-accent text-panel`}>Accept</button>
+          {connected && <Timer since={since} />}
+          {connected && route && <p className="text-sm text-muted">{route}</p>}
+          {warning && status !== 'ended' && <p className="text-sm">{warning}</p>}
+
+          {video && status !== 'ended' && status !== 'ringing' && (
+            <div className="relative mt-2 flex min-h-48 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black">
+              {connected && (
+                <CallVideo
+                  videoRef={bigVideo}
+                  stream={remote}
+                  aria-label={`Video of ${name}`}
+                  className={`h-full max-h-[70dvh] w-full object-contain ${peerCamera ? '' : 'invisible'}`}
+                />
               )}
-              {status === 'connected' && (
+              {connected && !peerCamera && <p className="absolute text-sm text-white">{name}&apos;s camera is off</p>}
+              {local && (
+                <CallVideo
+                  stream={local}
+                  aria-label="Your camera"
+                  className="absolute right-2 bottom-2 w-28 -scale-x-100 rounded-lg border border-white/50"
+                />
+              )}
+            </div>
+          )}
+
+          {status !== 'ended' && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {status === 'ringing' && (
+                <button type="button" onClick={() => acceptCall()} className={`${button} bg-accent text-panel`}>Accept</button>
+              )}
+              {status === 'ringing' && video && (
+                <button type="button" onClick={() => acceptCall({ useCamera: false })} className={button}>
+                  Answer without camera
+                </button>
+              )}
+              {connected && (
                 <button type="button" onClick={toggleMute} aria-pressed={muted} className={button}>
                   {muted ? 'Unmute' : 'Mute'}
                 </button>
+              )}
+              {connected && video && (
+                <>
+                  <button type="button" onClick={toggleCamera} className={button}>
+                    {camera ? 'Camera off' : 'Camera on'}
+                  </button>
+                  <button type="button" onClick={fullscreen} className={button}>Fullscreen</button>
+                  {document.pictureInPictureEnabled && (
+                    <button type="button" onClick={popOut} className={button}>Small window</button>
+                  )}
+                </>
               )}
               <button type="button" onClick={hangUp} className={button}>
                 {status === 'ringing' ? 'Reject' : status === 'calling' ? 'Cancel' : 'End call'}

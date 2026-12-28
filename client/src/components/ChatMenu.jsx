@@ -61,6 +61,9 @@ export default function ChatMenu({ chat, blocked, onBlockedChange }) {
             <button type="button" disabled={blocked} onClick={() => startCall(chat.peerId, chat.username)} className={button}>
         Voice call
       </button>
+            <button type="button" disabled={blocked} onClick={() => startCall(chat.peerId, chat.username, true)} className={button}>
+        Video call
+      </button>
       <label className="flex items-center gap-1">
         Disappearing
         <select
