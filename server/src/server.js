@@ -29,6 +29,7 @@ import { createPrivacyService } from './services/privacyService.js';
 import { createRelayService } from './services/relayService.js';
 import { createSafetyService } from './services/safetyService.js';
 import { createSessionService } from './services/sessionService.js';
+import { createIceService } from './services/iceService.js';
 
 async function start() {
   const env = loadEnv();
@@ -92,6 +93,7 @@ async function start() {
       safety,
       groups,
       callHistory,
+      ice: createIceService({ env }),
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
       secureCookies: env.NODE_ENV === 'production',

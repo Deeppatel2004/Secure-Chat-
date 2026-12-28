@@ -15,7 +15,7 @@ function Timer({ since }) {
 
 // Shows the current call on every page and plays the other person's voice.
 export default function CallPanel() {
-  const { status, name, note, remote, muted, since } = useSyncExternalStore(subscribeCall, getCall);
+  const { status, name, note, remote, muted, since, route } = useSyncExternalStore(subscribeCall, getCall);
   const audio = useRef(null);
 
   useEffect(() => {
@@ -45,6 +45,7 @@ export default function CallPanel() {
         >
           <p role="status" className="font-semibold">{title}</p>
           {status === 'connected' && <Timer since={since} />}
+          {status === 'connected' && route && <p className="text-sm text-muted">{route}</p>}
           {status !== 'ended' && (
             <div className="mt-3 flex gap-2">
               {status === 'ringing' && (
