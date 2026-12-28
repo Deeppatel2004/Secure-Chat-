@@ -29,6 +29,17 @@ export function filesRouter({ files, sessions, clientOrigin }) {
     res.status(201).json({ id: result.id });
   });
 
+  router.post('/files/group/:id', uploadLimit, signedIn, body, async (req, res) => {
+    if (!validId(req.params.id) || !Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: 'Bad request' });
+    }
+    const result = await files.saveGroup(req.user, req.params.id, req.body);
+    if (result.error === 'group') return res.status(404).json({ error: 'Group not found.' });
+    if (result.error === 'readonly') return res.status(403).json({ error: 'Only admins can send messages in this group.' });
+    if (result.error === 'quota') return res.status(409).json({ error: 'Your file storage is full. Old files are removed after 30 days.' });
+    res.status(201).json({ id: result.id });
+  });
+
   router.get('/files/:id', signedIn, async (req, res) => {
     const data = validId(req.params.id) && (await files.read(req.user._id, req.params.id));
     if (!data) return res.status(404).json({ error: 'File not found' });

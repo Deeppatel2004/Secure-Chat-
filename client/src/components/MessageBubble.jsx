@@ -11,7 +11,7 @@ function Action({ children, onClick }) {
   );
 }
 
-export default function MessageBubble({ message: m, quoted, open, onToggle, onReply, onEdit, onDelete, onViewOnce }) {
+export default function MessageBubble({ message: m, quoted, open, onToggle, onReply, onEdit, onDelete, onViewOnce, readOnly }) {
   const usable = !m.deleted && !m.failed;
 
   if (m.system) return <li className="text-center text-sm text-muted">{m.text}</li>;
@@ -36,6 +36,7 @@ export default function MessageBubble({ message: m, quoted, open, onToggle, onRe
   return (
     <li className={`flex flex-col gap-1 ${m.mine ? 'items-end' : 'items-start'}`}>
       <div className={`max-w-[80%] rounded-2xl px-4 py-2 ${m.mine ? 'bg-accent text-panel' : 'border border-line bg-panel'}`}>
+        {!m.mine && m.senderName && <p className="text-sm font-semibold">{m.senderName}</p>}
         {m.replyTo && (
           <p className="mb-1 truncate border-l-2 border-current pl-2 text-sm opacity-75">
             {!quoted ? 'Original message not available' : quoted.deleted ? 'Message deleted' : quoted.text}
@@ -57,10 +58,10 @@ export default function MessageBubble({ message: m, quoted, open, onToggle, onRe
 
       {open && (
         <div className="flex flex-wrap gap-1">
-          {usable && <Action onClick={onReply}>Reply</Action>}
-          {usable && m.mine && !m.file && !m.once && <Action onClick={onEdit}>Edit</Action>}
+          {usable && !readOnly && <Action onClick={onReply}>Reply</Action>}
+          {usable && !readOnly && m.mine && !m.file && !m.once && <Action onClick={onEdit}>Edit</Action>}
           <Action onClick={() => onDelete(false)}>Delete for me</Action>
-          {usable && m.mine && <Action onClick={() => onDelete(true)}>Delete for everyone</Action>}
+          {usable && !readOnly && m.mine && <Action onClick={() => onDelete(true)}>Delete for everyone</Action>}
         </div>
       )}
     </li>
