@@ -32,12 +32,12 @@ export default function Calls() {
             <div className="min-w-0 flex-1">
               <p className={`truncate ${c.unseen ? 'font-bold' : ''}`}>{c.username}</p>
               <p className="text-sm text-muted">
-                {describe(c)} · {new Date(c.startedAt).toLocaleString()}
+                {c.video ? 'Video' : 'Voice'} · {describe(c)} · {new Date(c.startedAt).toLocaleString()}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => startCall(c.peerId, c.username)}
+              onClick={() => startCall(c.peerId, c.username, c.video)}
               className="cursor-pointer rounded-lg border border-line px-3 py-1"
             >
               Call<span className="sr-only"> {c.username}</span>

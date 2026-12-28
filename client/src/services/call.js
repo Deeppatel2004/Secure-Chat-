@@ -2,8 +2,8 @@ import { get } from './api.js';
 import { hideIp } from './callPrefs.js';
 import { socket } from './socket.js';
 
-// One voice call at a time. The audio goes between the two browsers, directly or
-// through a TURN relay, encrypted by WebRTC. The server only passes setup messages.
+// One voice or video call at a time. Sound and picture go between the two browsers,
+// directly or through a TURN relay, encrypted by WebRTC. The server only passes setup messages.
 
 const messages = {
   offline: 'They are offline.',
@@ -22,10 +22,12 @@ const messages = {
   microphone: 'No microphone access. Allow it in your browser and try again.',
   failed: 'The call failed.',
 };
+const CAMERA = { width: { ideal: 640 }, height: { ideal: 480 } };
 
-const idle = { status: 'idle', name: '', note: '', remote: null, muted: false, since: null, route: '' };
+const idle = { status: 'idle', name: '', note: '', remote: null, muted: false, since: null, route: '',
+  video: false, local: null, camera: false, peerCamera: true, warning: '' };
 let state = idle;
-let call = null; // the running call: { id, pc, stream, config, waiting, queue }
+let call = null; // the running call: { id, pc, stream, video, ... }
 let timer;
 const listeners = new Set();
 
@@ -40,9 +42,9 @@ export function subscribeCall(listener) {
   return () => listeners.delete(listener);
 }
 
-function newCall(id = null) {
+function newCall(id = null, video = false) {
   clearTimeout(timer);
-  call = { id, pc: null, stream: null, config: null, waiting: [], queue: Promise.resolve() };
+  call = { id, video, pc: null, videoSender: null, stream: null, config: null, waiting: [], queue: Promise.resolve() };
   return call;
 }
 
@@ -54,7 +56,7 @@ function finish(reason) {
   call.stream?.getTracks().forEach((track) => track.stop());
   call = null;
   if (!reason) return update(idle);
-  update({ status: 'ended', note: messages[reason] ?? messages.failed, remote: null });
+  update({ status: 'ended', note: messages[reason] ?? messages.failed, remote: null, local: null });
   timer = setTimeout(() => update(idle), 4000);
 }
 
@@ -67,6 +69,42 @@ export function toggleMute() {
     track.enabled = !muted;
   });
   update({ muted });
+}
+
+// Turning the camera off releases it, so the camera light goes out.
+export async function toggleCamera() {
+  const current = call;
+  if (!current?.videoSender || current.switching) return;
+  current.switching = true;
+  try {
+    let [track] = current.stream.getVideoTracks();
+    if (track) {
+      await current.videoSender.replaceTrack(null);
+      track.stop();
+      current.stream.removeTrack(track);
+    } else {
+      [track] = (await navigator.mediaDevices.getUserMedia({ video: CAMERA })).getVideoTracks();
+      if (current !== call) return track.stop();
+      current.stream.addTrack(track);
+      await current.videoSender.replaceTrack(track);
+    }
+    if (current !== call) return;
+    showCamera(current);
+    sendCamera(current);
+  } catch {
+    if (current === call) update({ warning: 'The camera is not available. Another app or browser may be using it.' });
+  } finally {
+    current.switching = false;
+  }
+}
+
+function showCamera(current) {
+  const tracks = current.stream.getVideoTracks();
+  update({ camera: tracks.length > 0, local: tracks.length ? new MediaStream(tracks) : null, warning: '' });
+}
+
+function sendCamera(current) {
+  if (current.video && socket.connected) socket.emit('call:signal', { callId: current.id, camera: state.camera });
 }
 
 export function hangUp() {
@@ -82,11 +120,24 @@ function fail(current, reason) {
 
 const ask = (event, value) => socket.timeout(8000).emitWithAck(event, value);
 
-async function openMicrophone(current) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+// Asks for the microphone, and the camera for a video call. If the camera cannot
+// be used, the call still works with sound.
+async function openMedia(current, useCamera) {
+  let stream;
+  let warning = '';
+  if (useCamera) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: CAMERA });
+    } catch {
+      warning = 'The camera is not available, so only sound is being sent.';
+    }
+  }
+  stream ??= await navigator.mediaDevices.getUserMedia({ audio: true });
   // The call may have ended while the browser was asking for permission.
   if (current !== call) return stream.getTracks().forEach((track) => track.stop());
   current.stream = stream;
+  showCamera(current);
+  update({ warning });
 }
 
 // Which STUN/TURN servers to use. Returns an error code, or nothing if all is well.
@@ -117,18 +168,24 @@ function connect(current) {
   current.pc = pc;
   // Do not stay on "Connecting" for ever.
   current.connectTimer = setTimeout(() => fail(current, 'noconnect'), 20_000);
-  current.stream.getTracks().forEach((track) => pc.addTrack(track, current.stream));
+  current.stream.getTracks().forEach((track) => {
+    const sender = pc.addTrack(track, current.stream);
+    if (track.kind === 'video') current.videoSender = sender;
+  });
   pc.onicecandidate = ({ candidate }) => {
     if (candidate && current === call) socket.emit('call:signal', { callId: current.id, candidate: candidate.toJSON() });
   };
-  pc.ontrack = ({ streams }) => {
-    if (current === call) update({ remote: streams[0] });
+  const incoming = [];
+  pc.ontrack = ({ track }) => {
+    incoming.push(track);
+    if (current === call) update({ remote: new MediaStream(incoming) });
   };
   pc.onconnectionstatechange = () => {
     if (current !== call) return;
     if (pc.connectionState === 'connected') {
       clearTimeout(current.connectTimer);
       update({ status: 'connected', since: state.since ?? Date.now() });
+      sendCamera(current);
       findRoute(pc)
         .then((route) => current === call && update({ route }))
         .catch(() => {});
@@ -137,13 +194,13 @@ function connect(current) {
   };
 }
 
-export async function startCall(userId, name) {
+export async function startCall(userId, name, video = false) {
   if (call) return;
-  const current = newCall();
-  update({ ...idle, status: 'calling', name });
+  const current = newCall(null, video);
+  update({ ...idle, status: 'calling', name, video });
   if (!socket.connected) return finish('lost');
   try {
-    await openMicrophone(current);
+    await openMedia(current, video);
   } catch {
     return fail(current, 'microphone');
   }
@@ -152,7 +209,7 @@ export async function startCall(userId, name) {
   if (current !== call) return;
   if (problem) return finish(problem);
   try {
-    const answer = await ask('call:start', userId);
+    const answer = await ask('call:start', { to: userId, video });
     if (current !== call) {
       // Cancelled while the server was still setting it up.
       if (answer.callId) socket.emit('call:end', answer.callId);
@@ -165,12 +222,12 @@ export async function startCall(userId, name) {
   }
 }
 
-export async function acceptCall() {
+export async function acceptCall({ useCamera = true } = {}) {
   const current = call;
   if (!current || state.status !== 'ringing') return;
   update({ status: 'connecting' });
   try {
-    await openMicrophone(current);
+    await openMedia(current, current.video && useCamera);
   } catch {
     return fail(current, 'microphone');
   }
@@ -187,9 +244,11 @@ export async function acceptCall() {
   }
 }
 
-async function handleSignal(current, { description, candidate }) {
+async function handleSignal(current, { description, candidate, camera }) {
+  if (current !== call) return;
+  if (typeof camera === 'boolean') return update({ peerCamera: camera });
   const { pc } = current;
-  if (!pc || current !== call) return;
+  if (!pc) return;
   if (candidate) {
     // Network addresses can arrive before the offer or answer. Keep them until then.
     if (!pc.remoteDescription) return current.waiting.push(candidate);
@@ -198,15 +257,21 @@ async function handleSignal(current, { description, candidate }) {
   await pc.setRemoteDescription(description);
   for (const early of current.waiting.splice(0)) await pc.addIceCandidate(early);
   if (description.type === 'offer') {
+    // Keep a video "slot" even without a camera, so it can be turned on later.
+    const slot = current.video && pc.getTransceivers().find((t) => t.receiver.track.kind === 'video');
+    if (slot) {
+      slot.direction = 'sendrecv';
+      current.videoSender = slot.sender;
+    }
     await pc.setLocalDescription(await pc.createAnswer());
     socket.emit('call:signal', { callId: current.id, description: pc.localDescription.toJSON() });
   }
 }
 
-socket.on('call:incoming', ({ callId, name }) => {
+socket.on('call:incoming', ({ callId, name, video }) => {
   if (call) return;
-  newCall(callId);
-  update({ ...idle, status: 'ringing', name });
+  newCall(callId, video);
+  update({ ...idle, status: 'ringing', name, video });
 });
 
 socket.on('call:accepted', async ({ callId }) => {
@@ -216,6 +281,7 @@ socket.on('call:accepted', async ({ callId }) => {
   try {
     connect(current);
     const { pc } = current;
+    if (current.video && !current.videoSender) current.videoSender = pc.addTransceiver('video').sender;
     await pc.setLocalDescription(await pc.createOffer());
     socket.emit('call:signal', { callId, description: pc.localDescription.toJSON() });
   } catch {
