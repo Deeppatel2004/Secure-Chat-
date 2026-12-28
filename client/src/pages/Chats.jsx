@@ -6,6 +6,7 @@ import GroupConversation from '../components/GroupConversation.jsx';
 import NewGroup from '../components/NewGroup.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
+import { markSeen, unreadCount } from '../encryption/unread.js';
 
 const preview = (message) => {
   if (!message) return 'No messages yet';
@@ -24,6 +25,17 @@ export default function Chats() {
     load();
     return onChatsChanged(load);
   }, [user.id]);
+
+  // The open chat counts as read, but only while you can see the page.
+  useEffect(() => {
+    if (!selected) return;
+    const seen = () => {
+      if (document.visibilityState === 'visible') markSeen(user.id, selected.peerId).catch(() => {});
+    };
+    seen();
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
+  }, [user.id, selected?.peerId, selected?.messages.length]);
 
   async function start(event) {
     event.preventDefault();
@@ -74,6 +86,11 @@ export default function Chats() {
                   <p className="truncate font-semibold">{chat.username}{chat.isGroup && <span className="text-sm font-normal text-muted"> · group</span>}</p>
                   <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1))}</p>
                 </div>
+                {chat !== selected && unreadCount(chat) > 0 && (
+                  <span aria-label={`${unreadCount(chat)} unread`} className="rounded-full bg-accent px-2 text-sm text-panel">
+                    {unreadCount(chat)}
+                  </span>
+                )}
               </button>
             </li>
           ))}

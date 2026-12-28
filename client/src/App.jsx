@@ -6,6 +6,7 @@ import CryptoTest from './pages/CryptoTest.jsx';
 import EmptyPage from './pages/EmptyPage.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import Login from './pages/Login.jsx';
+import Notifications from './pages/Notifications.jsx';
 import Register from './pages/Register.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
 import SecureTest from './pages/SecureTest.jsx';
@@ -24,7 +25,7 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route index element={<Chats />} />
-          <Route path="notifications" element={<EmptyPage title="Notifications" message="Notifications are not built yet." />} />
+           <Route path="notifications" element={<Notifications />} />
           <Route path="settings" element={<Settings />} />
           <Route path="crypto-test" element={<CryptoTest />} />
           <Route path="secure-test" element={<SecureTest />} />

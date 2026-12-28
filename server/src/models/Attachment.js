@@ -4,7 +4,8 @@ import mongoose from 'mongoose';
 const schema = new mongoose.Schema(
   {
     ownerId: { type: String, required: true, index: true },
-    peerId: { type: String, required: true },
+    peerId: { type: String }, // set for private chat files
+    roomId: { type: String }, // set for group files
     size: { type: Number, required: true },
     data: { type: Buffer, required: true },
     once: { type: Boolean, default: false }, // deleted after the recipient downloads it

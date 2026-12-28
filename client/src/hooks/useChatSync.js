@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { purgeExpired, syncChats } from '../encryption/chats.js';
 import { syncGroups } from '../encryption/groups.js';
+import { totalUnread } from '../encryption/unread.js';
+import { notifyNewMessage } from '../services/notifications.js';
 import { socket } from '../services/socket.js';
 
 // Fetches new messages when the server says something is waiting.
@@ -19,7 +21,9 @@ export function useChatSync(userId, onError) {
         do {
           again = false;
           await syncGroups(userId);
+          const before = await totalUnread(userId);
           await syncChats(userId);
+          if ((await totalUnread(userId)) > before) notifyNewMessage();
         } while (again);
         onError('');
       } catch (error) {

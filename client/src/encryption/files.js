@@ -8,14 +8,15 @@ export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'
 
 // Every file gets its own random key. The key travels inside the encrypted message,
 // so the server stores the file but cannot open it.
-export async function encryptAndUpload(username, file, once = false) {
+// "path" says where to upload. Group chats pass their own.
+export async function encryptAndUpload(username, file, once = false, path = `/files/to/${username}${once ? '?once=1' : ''}`) {
   if (file.size === 0) throw new Error('That file is empty.');
   if (file.size > MAX_FILE_SIZE) throw new Error('Files can be 5 MB at most.');
 
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await file.arrayBuffer());
-  const { id } = await upload(`/files/to/${username}${once ? '?once=1' : ''}`, sealed);
+  const { id } = await upload(path, sealed);
 
   return {
     id,

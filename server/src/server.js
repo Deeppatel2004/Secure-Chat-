@@ -46,7 +46,7 @@ async function start() {
   const sessions = createSessionService({ Session, User, csrfSecret: env.CSRF_SECRET });
   const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
   const relay = createRelayService({ User, Device: EncryptionKeyMetadata, KeyPackage, Envelope });
-  const files = createFileService({ User, Attachment });
+  const files = createFileService({ User, Attachment, Group });
   let realtime;
   const notify = (userId) => realtime?.notify(userId);
   const safety = createSafetyService({ User, Block, Report });
