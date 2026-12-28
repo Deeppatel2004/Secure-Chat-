@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+
+// Keeps track of who is calling whom. It passes connection messages along and
+// never receives any audio. Calls are kept in memory, so a restart ends them.
+export function createCalls({ emit, isOnline, canCall, ringMs = 30_000, newId = randomUUID }) {
+  const calls = new Map();
+  const room = (userId) => `user:${userId}`;
+  const busy = (userId) => [...calls.values()].some((c) => c.callerId === userId || c.calleeId === userId);
+
+  function close(callId) {
+    clearTimeout(calls.get(callId)?.timer);
+    calls.delete(callId);
+  }
+
+  const tell = (to, callId, reason, except) => emit(to, 'call:ended', { callId, reason }, except);
+
+  async function start({ userId, username, socketId }, to) {
+    if (typeof to !== 'string' || to.length > 40 || to === userId || !(await canCall(userId, to))) {
+      return { error: 'unavailable' };
+    }
+    if (!isOnline(to)) return { error: 'offline' };
+    // Checked after the waiting above, so two calls cannot both get through.
+    if (busy(userId)) return { error: 'busy-self' };
+    if (busy(to)) return { error: 'busy' };
+
+    const callId = newId();
+    const timer = setTimeout(() => {
+      tell(socketId, callId, 'noanswer');
+      tell(room(to), callId, 'noanswer');
+      close(callId);
+    }, ringMs);
+    calls.set(callId, { callerId: userId, callerSocket: socketId, calleeId: to, calleeSocket: null, timer, signals: 0 });
+    emit(room(to), 'call:incoming', { callId, from: userId, name: username });
+    return { callId };
+  }
+
+  function accept({ userId, socketId }, callId) {
+    const call = calls.get(callId);
+    if (!call || call.calleeId !== userId || call.calleeSocket) return { error: 'gone' };
+    clearTimeout(call.timer);
+    call.calleeSocket = socketId;
+    emit(call.callerSocket, 'call:accepted', { callId });
+    tell(room(userId), callId, 'elsewhere', socketId); // stop ringing in other tabs
+    return { ok: true };
+  }
+
+  // Only the two connections that are in an accepted call may send these.
+  function signal({ socketId }, callId, data) {
+    const call = calls.get(callId);
+    if (!call?.calleeSocket || ![call.callerSocket, call.calleeSocket].includes(socketId)) return;
+
+    const { description, candidate } = data ?? {};
+    let clean;
+    if (['offer', 'answer'].includes(description?.type) && typeof description.sdp === 'string' && description.sdp.length <= 15_000) {
+      clean = { description: { type: description.type, sdp: description.sdp } };
+    } else if (typeof candidate?.candidate === 'string' && candidate.candidate.length <= 1000) {
+      clean = {
+        candidate: {
+          candidate: candidate.candidate,
+          sdpMid: typeof candidate.sdpMid === 'string' ? candidate.sdpMid.slice(0, 50) : null,
+          sdpMLineIndex: Number.isInteger(candidate.sdpMLineIndex) ? candidate.sdpMLineIndex : null,
+        },
+      };
+    }
+    if (!clean || (call.signals += 1) > 200) return;
+    const other = socketId === call.callerSocket ? call.calleeSocket : call.callerSocket;
+    emit(other, 'call:signal', { callId, ...clean });
+  }
+
+  // Cancel, reject or hang up.
+  function end({ userId, socketId }, callId) {
+    const call = calls.get(callId);
+    if (!call) return;
+    if (socketId === call.callerSocket) {
+      tell(call.calleeSocket ?? room(call.calleeId), callId, call.calleeSocket ? 'ended' : 'cancelled');
+    } else if (socketId === call.calleeSocket) {
+      tell(call.callerSocket, callId, 'ended');
+    } else if (userId === call.calleeId && !call.calleeSocket) {
+      tell(call.callerSocket, callId, 'rejected');
+      tell(room(userId), callId, 'elsewhere', socketId);
+    } else {
+      return; // not part of this call
+    }
+    close(callId);
+  }
+
+  // A closed tab or lost connection ends the calls it was part of.
+  function disconnect({ userId, socketId }) {
+    for (const [callId, call] of calls) {
+      if (socketId === call.callerSocket) end({ userId, socketId }, callId);
+      else if (socketId === call.calleeSocket) end({ userId, socketId }, callId);
+      else if (userId === call.calleeId && !call.calleeSocket && !isOnline(userId)) {
+        tell(call.callerSocket, callId, 'offline');
+        close(callId);
+      }
+    }
+  }
+
+  return { start, accept, signal, end, disconnect };
+}

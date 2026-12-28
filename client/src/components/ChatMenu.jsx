@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { setTimer, TIMERS } from '../encryption/chats.js';
 import { del, post } from '../services/api.js';
+import { startCall } from '../services/call.js';
 
 const reasons = [
   ['spam', 'Spam'],
@@ -57,6 +58,9 @@ export default function ChatMenu({ chat, blocked, onBlockedChange }) {
 
   return (
     <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+            <button type="button" disabled={blocked} onClick={() => startCall(chat.peerId, chat.username)} className={button}>
+        Voice call
+      </button>
       <label className="flex items-center gap-1">
         Disappearing
         <select

@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { useChatSync } from '../hooks/useChatSync.js';
+import CallPanel from '../components/CallPanel.jsx';
 
 const links = [
   { to: '/', label: 'Chats' },
@@ -60,6 +61,7 @@ export default function AppLayout() {
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
         <Outlet />
       </main>
+    <CallPanel />
     </div>
   );
 }
