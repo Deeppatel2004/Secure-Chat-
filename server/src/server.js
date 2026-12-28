@@ -94,7 +94,10 @@ async function start() {
     },
   });
   const server = createServer(app);
-  realtime = createRealtime(server, { sessions, privacy, clientOrigin: env.CLIENT_ORIGIN });
+  // You can call someone who has messaged you, unless either of you blocked the other.
+  const canCall = async (from, to) =>
+    !(await safety.isBlocked(from, to)) && Boolean(await Contact.findOne({ ownerId: to, contactId: from }));
+  realtime = createRealtime(server, { sessions, privacy, canCall, clientOrigin: env.CLIENT_ORIGIN });
   server.on('error', (error) => {
     console.error(`Could not start: ${error.message}`);
     process.exit(1);
