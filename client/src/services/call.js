@@ -2,6 +2,7 @@ import { get } from './api.js';
 import { hideIp } from './callPrefs.js';
 import { watchQuality } from './quality.js';
 import { socket } from './socket.js';
+import { allowPicker } from '../privacy/focusProtection.js';
 
 // One voice or video call at a time. Sound and picture go between the two browsers,
 // directly or through a TURN relay, encrypted by WebRTC. The server only passes setup messages.
@@ -118,6 +119,7 @@ export async function shareScreen() {
   if (!current?.videoSender || current.switching || current.screen) return;
   current.switching = true;
   let screen;
+  const pickerClosed = allowPicker();
   try {
     [screen] = (await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })).getVideoTracks();
     if (current !== call) return screen.stop();
@@ -141,6 +143,7 @@ export async function shareScreen() {
     // NotAllowedError means the person closed the browser's picker.
     if (current === call && error.name !== 'NotAllowedError') update({ warning: 'Could not share the screen.' });
   } finally {
+    pickerClosed();
     current.switching = false;
   }
 }
