@@ -8,14 +8,17 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
 import { markSeen, unreadCount } from '../encryption/unread.js';
 import { canSee, onViewChange } from '../privacy/visibilityProtection.js';
+import { usePrivacy } from '../privacy/PrivacyProvider.jsx';
 
-const preview = (message) => {
+const preview = (message, hidden) => {
   if (!message) return 'No messages yet';
+  if (hidden) return 'Message hidden';
   return message.deleted ? 'Message deleted' : message.text;
 };
 
 export default function Chats() {
   const { user } = useAuth();
+    const { active } = usePrivacy();
   const [params, setParams] = useSearchParams();
   const [chats, setChats] = useState(null);
   const [error, setError] = useState('');
@@ -84,7 +87,7 @@ export default function Chats() {
                 {chat.isGroup && <GroupAvatar chat={chat} />}
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{chat.username}{chat.isGroup && <span className="text-sm font-normal text-muted"> · group</span>}</p>
-                  <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1))}</p>
+                  <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1), active.hidePreviews)}</p>
                 </div>
                 {chat !== selected && unreadCount(chat) > 0 && (
                   <span aria-label={`${unreadCount(chat)} unread`} className="rounded-full bg-accent px-2 text-sm text-panel">
