@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { acceptCall, getCall, hangUp, subscribeCall, toggleCamera, toggleMute } from '../services/call.js';
+import {
+  acceptCall, getCall, hangUp, shareScreen, stopSharing, subscribeCall, toggleCamera, toggleMute,
+} from '../services/call.js';
 import { duration } from '../services/format.js';
 import CallVideo from './CallVideo.jsx';
 
@@ -18,6 +20,8 @@ function Timer({ since }) {
 export default function CallPanel() {
   const call = useSyncExternalStore(subscribeCall, getCall);
   const { status, name, note, remote, muted, since, route, video, local, camera, peerCamera, warning } = call;
+  const { sharing, peerSharing, quality } = call;
+  const peerPicture = peerCamera || peerSharing;
   const audio = useRef(null);
   const panel = useRef(null);
   const bigVideo = useRef(null);
@@ -64,6 +68,13 @@ export default function CallPanel() {
           <p role="status" className="font-semibold">{title}</p>
           {connected && <Timer since={since} />}
           {connected && route && <p className="text-sm text-muted">{route}</p>}
+          {connected && quality && <p className="text-sm text-muted">Connection: {quality}</p>}
+          {sharing && status !== 'ended' && (
+            <p role="alert" className="mt-2 rounded-lg border-2 border-accent p-2 text-sm font-semibold">
+              Screen sharing is active. Information visible on your screen may be captured.
+            </p>
+          )}
+          {peerSharing && connected && <p className="text-sm">{name} is sharing their screen.</p>}
           {warning && status !== 'ended' && <p className="text-sm">{warning}</p>}
 
           {video && status !== 'ended' && status !== 'ringing' && (
@@ -73,10 +84,10 @@ export default function CallPanel() {
                   videoRef={bigVideo}
                   stream={remote}
                   aria-label={`Video of ${name}`}
-                  className={`h-full max-h-[70dvh] w-full object-contain ${peerCamera ? '' : 'invisible'}`}
+                  className={`h-full max-h-[70dvh] w-full object-contain ${peerPicture ? '' : 'invisible'}`}
                 />
               )}
-              {connected && !peerCamera && <p className="absolute text-sm text-white">{name}&apos;s camera is off</p>}
+              {connected && !peerPicture && <p className="absolute text-sm text-white">{name}&apos;s camera is off</p>}
               {local && (
                 <CallVideo
                   stream={local}
@@ -104,9 +115,16 @@ export default function CallPanel() {
               )}
               {connected && video && (
                 <>
-                  <button type="button" onClick={toggleCamera} className={button}>
-                    {camera ? 'Camera off' : 'Camera on'}
-                  </button>
+                  {!sharing && (
+                    <button type="button" onClick={toggleCamera} className={button}>
+                      {camera ? 'Camera off' : 'Camera on'}
+                    </button>
+                  )}
+                  {navigator.mediaDevices.getDisplayMedia && (
+                    <button type="button" onClick={sharing ? stopSharing : shareScreen} className={button}>
+                      {sharing ? 'Stop sharing' : 'Share screen'}
+                    </button>
+                  )}
                   <button type="button" onClick={fullscreen} className={button}>Fullscreen</button>
                   {document.pictureInPictureEnabled && (
                     <button type="button" onClick={popOut} className={button}>Small window</button>

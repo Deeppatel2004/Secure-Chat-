@@ -1,5 +1,6 @@
 import { get } from './api.js';
 import { hideIp } from './callPrefs.js';
+import { watchQuality } from './quality.js';
 import { socket } from './socket.js';
 
 // One voice or video call at a time. Sound and picture go between the two browsers,
@@ -25,7 +26,8 @@ const messages = {
 const CAMERA = { width: { ideal: 640 }, height: { ideal: 480 } };
 
 const idle = { status: 'idle', name: '', note: '', remote: null, muted: false, since: null, route: '',
-  video: false, local: null, camera: false, peerCamera: true, warning: '' };
+  video: false, local: null, camera: false, peerCamera: true, warning: '',
+  sharing: false, peerSharing: false, quality: '' };
 let state = idle;
 let call = null; // the running call: { id, pc, stream, video, ... }
 let timer;
@@ -52,6 +54,8 @@ function newCall(id = null, video = false) {
 function finish(reason) {
   if (!call) return;
   clearTimeout(call.connectTimer);
+  call.stopQuality?.();
+  call.screen?.stop();
   call.pc?.close();
   call.stream?.getTracks().forEach((track) => track.stop());
   call = null;
@@ -74,7 +78,7 @@ export function toggleMute() {
 // Turning the camera off releases it, so the camera light goes out.
 export async function toggleCamera() {
   const current = call;
-  if (!current?.videoSender || current.switching) return;
+  if (!current?.videoSender || current.switching || current.screen) return;
   current.switching = true;
   try {
     let [track] = current.stream.getVideoTracks();
@@ -105,6 +109,54 @@ function showCamera(current) {
 
 function sendCamera(current) {
   if (current.video && socket.connected) socket.emit('call:signal', { callId: current.id, camera: state.camera });
+}
+
+// Sends the screen instead of the camera. The browser asks which screen to share,
+// and the camera is released so it is not left running.
+export async function shareScreen() {
+  const current = call;
+  if (!current?.videoSender || current.switching || current.screen) return;
+  current.switching = true;
+  let screen;
+  try {
+    [screen] = (await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })).getVideoTracks();
+    if (current !== call) return screen.stop();
+    screen.contentHint = 'detail'; // keep text sharp, even if it updates less often
+    await current.videoSender.replaceTrack(screen);
+    if (current !== call) return screen.stop();
+    current.screen = screen;
+    for (const track of current.stream.getVideoTracks()) {
+      track.stop();
+      current.stream.removeTrack(track);
+    }
+    // The browser has its own "Stop sharing" button too.
+    screen.onended = () => stopSharing();
+    showCamera(current);
+    update({ sharing: true });
+    sendCamera(current);
+    sendSharing(current);
+    if (screen.readyState === 'ended') queueMicrotask(stopSharing);
+  } catch (error) {
+    screen?.stop();
+    // NotAllowedError means the person closed the browser's picker.
+    if (current === call && error.name !== 'NotAllowedError') update({ warning: 'Could not share the screen.' });
+  } finally {
+    current.switching = false;
+  }
+}
+
+export async function stopSharing() {
+  const current = call;
+  if (!current?.screen) return;
+  current.screen.stop(); // stop first, so nothing more leaves this computer
+  current.screen = null;
+  update({ sharing: false });
+  sendSharing(current);
+  await current.videoSender.replaceTrack(null).catch(() => {});
+}
+
+function sendSharing(current) {
+  if (current.video && socket.connected) socket.emit('call:signal', { callId: current.id, sharing: state.sharing });
 }
 
 export function hangUp() {
@@ -186,10 +238,13 @@ function connect(current) {
       clearTimeout(current.connectTimer);
       update({ status: 'connected', since: state.since ?? Date.now() });
       sendCamera(current);
+      current.stopQuality?.();
+      current.stopQuality = watchQuality(pc, (quality) => current === call && update({ quality }));
       findRoute(pc)
         .then((route) => current === call && update({ route }))
         .catch(() => {});
     }
+    if (pc.connectionState === 'disconnected') update({ quality: 'Reconnecting...' });
     if (pc.connectionState === 'failed') fail(current, 'noconnect');
   };
 }
@@ -244,9 +299,10 @@ export async function acceptCall({ useCamera = true } = {}) {
   }
 }
 
-async function handleSignal(current, { description, candidate, camera }) {
+async function handleSignal(current, { description, candidate, camera, sharing }) {
   if (current !== call) return;
   if (typeof camera === 'boolean') return update({ peerCamera: camera });
+  if (typeof sharing === 'boolean') return update({ peerSharing: sharing });
   const { pc } = current;
   if (!pc) return;
   if (candidate) {

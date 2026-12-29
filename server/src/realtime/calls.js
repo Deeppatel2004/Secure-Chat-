@@ -62,7 +62,7 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
     const call = calls.get(callId);
     if (!call?.calleeSocket || ![call.callerSocket, call.calleeSocket].includes(socketId)) return;
 
-    const { description, candidate, camera } = data ?? {};
+    const { description, candidate, camera, sharing } = data ?? {};
     let clean;
     if (['offer', 'answer'].includes(description?.type) && typeof description.sdp === 'string' && description.sdp.length <= 19_000) {
       clean = { description: { type: description.type, sdp: description.sdp } };
@@ -76,6 +76,8 @@ export function createCalls({ emit, isOnline, canCall, record = () => {}, ringMs
       };
     } else if (typeof camera === 'boolean') {
       clean = { camera }; // so the other screen can say "camera off"
+          } else if (typeof sharing === 'boolean') {
+      clean = { sharing }; // so the other screen can say "is sharing their screen"
     }
     if (!clean || (call.signals += 1) > 500) return;
     const other = socketId === call.callerSocket ? call.calleeSocket : call.callerSocket;

@@ -20,6 +20,8 @@ describe('video calls', () => {
     calls.accept(bob, 'one');
     calls.signal(bob, 'one', { camera: false });
     expect(sent.at(-1)).toMatchObject({ to: 's-a', payload: { camera: false } });
+        calls.signal(alice, 'one', { sharing: true });
+    expect(sent.at(-1)).toMatchObject({ to: 's-b', payload: { sharing: true } });
     const count = sent.length;
     calls.signal({ socketId: 'stranger' }, 'one', { camera: true });
     calls.signal(bob, 'one', { camera: 'yes' });
