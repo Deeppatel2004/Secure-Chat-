@@ -4,6 +4,7 @@ import DeviceList from '../components/DeviceList.jsx';
 import PrivacyOptions from '../components/PrivacyOptions.jsx';
 import { del, get } from '../services/api.js';
 import CallPrivacy from '../components/CallPrivacy.jsx';
+import ScreenPrivacy from '../components/ScreenPrivacy.jsx';
 
 export default function Settings() {
   const [sessions, setSessions] = useState(null);
@@ -66,6 +67,7 @@ export default function Settings() {
         )}
       </section>
       <PrivacyOptions />
+      <ScreenPrivacy />
       <CallPrivacy />
       <BlockedUsers />
       <DeviceList />

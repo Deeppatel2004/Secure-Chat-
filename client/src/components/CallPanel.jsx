@@ -4,6 +4,7 @@ import {
 } from '../services/call.js';
 import { duration } from '../services/format.js';
 import CallVideo from './CallVideo.jsx';
+import PrivacyWarning from '../privacy/PrivacyWarning.jsx';
 
 const button = 'cursor-pointer rounded-lg border border-line px-3 py-2 font-semibold';
 
@@ -69,11 +70,7 @@ export default function CallPanel() {
           {connected && <Timer since={since} />}
           {connected && route && <p className="text-sm text-muted">{route}</p>}
           {connected && quality && <p className="text-sm text-muted">Connection: {quality}</p>}
-          {sharing && status !== 'ended' && (
-            <p role="alert" className="mt-2 rounded-lg border-2 border-accent p-2 text-sm font-semibold">
-              Screen sharing is active. Information visible on your screen may be captured.
-            </p>
-          )}
+          {sharing && status !== 'ended' && <PrivacyWarning />}
           {peerSharing && connected && <p className="text-sm">{name} is sharing their screen.</p>}
           {warning && status !== 'ended' && <p className="text-sm">{warning}</p>}
 

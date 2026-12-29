@@ -7,6 +7,7 @@ import NewGroup from '../components/NewGroup.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
 import { markSeen, unreadCount } from '../encryption/unread.js';
+import { canSee, onViewChange } from '../privacy/visibilityProtection.js';
 
 const preview = (message) => {
   if (!message) return 'No messages yet';
@@ -30,11 +31,10 @@ export default function Chats() {
   useEffect(() => {
     if (!selected) return;
     const seen = () => {
-      if (document.visibilityState === 'visible') markSeen(user.id, selected.peerId).catch(() => {});
+      if (canSee()) markSeen(user.id, selected.peerId).catch(() => {});
     };
     seen();
-    document.addEventListener('visibilitychange', seen);
-    return () => document.removeEventListener('visibilitychange', seen);
+    return onViewChange(seen);
   }, [user.id, selected?.peerId, selected?.messages.length]);
 
   async function start(event) {

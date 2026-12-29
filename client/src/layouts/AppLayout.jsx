@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { useChatSync } from '../hooks/useChatSync.js';
 import CallPanel from '../components/CallPanel.jsx';
+import PrivacyProvider from '../privacy/PrivacyProvider.jsx';
 
 const links = [
   { to: '/', label: 'Chats' },
@@ -23,6 +24,7 @@ export default function AppLayout() {
   useChatSync(user.id, setSyncError);
 
   return (
+    <PrivacyProvider>
     <div className="flex h-dvh flex-col md:flex-row">
       <aside className="flex flex-wrap items-center gap-2 border-b border-line bg-panel p-3 md:w-60 md:flex-col md:items-stretch md:border-r md:border-b-0">
         <p className="mr-auto text-lg font-bold text-accent md:mr-0 md:mb-4">SecureChat</p>
@@ -64,5 +66,6 @@ export default function AppLayout() {
       </main>
     <CallPanel />
     </div>
+    </PrivacyProvider>
   );
 }

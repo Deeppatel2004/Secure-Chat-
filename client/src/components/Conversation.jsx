@@ -8,6 +8,7 @@ import { socket } from '../services/socket.js';
 import ChatMenu from './ChatMenu.jsx';
 import MessageBubble from './MessageBubble.jsx';
 import ViewOnce from './ViewOnce.jsx';
+import { canSee, onViewChange } from '../privacy/visibilityProtection.js';
 
 const keyOf = (m) => `${m.mine}-${m.id}`;
 
@@ -37,11 +38,10 @@ export default function Conversation({ chat, onBack }) {
   // Mark as read only while this page is actually visible.
   useEffect(() => {
     const read = () => {
-      if (document.visibilityState === 'visible') markRead(user.id, chat.peerId).catch(() => {});
+      if (canSee()) markRead(user.id, chat.peerId).catch(() => {});
     };
     read();
-    document.addEventListener('visibilitychange', read);
-    return () => document.removeEventListener('visibilitychange', read);
+    return onViewChange(read);
   }, [user.id, chat.peerId, chat.messages.length]);
 
   useEffect(() => {
