@@ -35,7 +35,7 @@ export default function DeviceList() {
   return (
     <section className="mt-8 w-full max-w-xl">
       <h2 className="text-xl font-bold">Your encryption devices</h2>
-      <p className="mt-1 text-muted">Each browser has its own keys. Chats are not built yet.</p>
+      <p className="mt-1 text-muted">Each browser has its own keys.</p>
       <p role="alert" className="mt-2">{error}</p>
       {!data && !error && <p className="mt-4 text-muted">Preparing keys...</p>}
 
