@@ -11,5 +11,8 @@ export function healthRouter(isDbConnected) {
     });
   });
 
+  // Shows you your own address, to check the proxy setting after going online.
+  router.get('/ip', (req, res) => res.json({ ip: req.ip }));
+
   return router;
 }
