@@ -10,7 +10,6 @@ import { Block } from './models/Block.js';
 import { ChatItem } from './models/ChatItem.js';
 import { Contact } from './models/Contact.js';
 import { EncryptionKeyMetadata } from './models/EncryptionKeyMetadata.js';
-import { Envelope } from './models/Envelope.js';
 import { Group } from './models/Group.js';
 import { KeyPackage } from './models/KeyPackage.js';
 import { PrivacySettings } from './models/PrivacySettings.js';
@@ -27,7 +26,6 @@ import { createGroupService } from './services/groupService.js';
 import { createMailer } from './services/mailer.js';
 import { createPrivacyService } from './services/privacyService.js';
 import { createProfileService } from './services/profileService.js';
-import { createRelayService } from './services/relayService.js';
 import { createSafetyService } from './services/safetyService.js';
 import { createSessionService } from './services/sessionService.js';
 import { createIceService } from './services/iceService.js';
@@ -38,7 +36,7 @@ async function start() {
   console.log('Database connected');
 
   // Wait for the unique indexes before accepting sign-ups.
-  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, Envelope, ChatItem, PrivacySettings, Contact, Attachment, Block, Report, Group, CallLog];
+  const models = [User, AuthToken, Session, EncryptionKeyMetadata, KeyPackage, ChatItem, PrivacySettings, Contact, Attachment, Block, Report, Group, CallLog];
   await Promise.all(models.map((model) => model.init()));
 
   const service = createAuthService({
@@ -47,11 +45,15 @@ async function start() {
     sendVerification: createMailer(env),
     clientOrigin: env.CLIENT_ORIGIN,
   });
-  const sessions = createSessionService({ Session, User, csrfSecret: env.CSRF_SECRET });
-  const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
-  const relay = createRelayService({ User, Device: EncryptionKeyMetadata, KeyPackage, Envelope });
-  const files = createFileService({ User, Attachment, Group });
   let realtime;
+  const sessions = createSessionService({
+    Session,
+    User,
+    csrfSecret: env.CSRF_SECRET,
+    onEnded: (userId) => realtime?.recheck(userId).catch((error) => console.error('Could not close connections:', error.message)),
+  });
+  const devices = createDeviceService({ Device: EncryptionKeyMetadata, KeyPackage });
+  const files = createFileService({ User, Attachment, Group });
   const notify = (userId) => realtime?.notify(userId);
   const safety = createSafetyService({ User, Block, Report });
   const basePrivacy = createPrivacyService({
@@ -81,14 +83,13 @@ async function start() {
     notify,
   });
   const callHistory = createCallService({ CallLog, User, changed: (userId) => realtime?.callsChanged(userId) });
-    const profile = createProfileService({ User, Contact, AuthToken, sessions, isBlocked: safety.isBlocked });
+  const profile = createProfileService({ User, Contact, AuthToken, sessions, isBlocked: safety.isBlocked });
   const app = createApp({
     isDbConnected,
     auth: {
       service,
       sessions,
       devices,
-      relay,
       chat,
       privacy,
       files,

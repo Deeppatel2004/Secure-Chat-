@@ -10,7 +10,6 @@ const links = [
   { to: '/', label: 'Chats' },
   { to: '/calls', label: 'Calls' },
   { to: '/notifications', label: 'Notifications' },
-  { to: '/secure-test', label: 'Encrypted test' },
     { to: '/profile', label: 'Profile' },
   { to: '/settings', label: 'Settings' },
 ];

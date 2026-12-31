@@ -19,8 +19,6 @@ const GUARDED = [
   '/chat/messages',
   '/chat/presence',
   '/chat/read',
-  '/key-packages/claim',
-  '/test-messages',
   '/files/to/:username',
 ];
 

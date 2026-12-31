@@ -2,14 +2,12 @@ import { Route, Routes } from 'react-router';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import AppLayout from './layouts/AppLayout.jsx';
 import Chats from './pages/Chats.jsx';
-import CryptoTest from './pages/CryptoTest.jsx';
 import EmptyPage from './pages/EmptyPage.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import Login from './pages/Login.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Register from './pages/Register.jsx';
 import ResetPassword from './pages/ResetPassword.jsx';
-import SecureTest from './pages/SecureTest.jsx';
 import Settings from './pages/Settings.jsx';
 import VerifyEmail from './pages/VerifyEmail.jsx';
 import Calls from './pages/Calls.jsx';
@@ -31,8 +29,6 @@ export default function App() {
         <Route path="calls" element={<Calls />} />
         <Route path="profile" element={<Profile />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="crypto-test" element={<CryptoTest />} />
-          <Route path="secure-test" element={<SecureTest />} />
           <Route path="*" element={<EmptyPage title="Page not found" message="Check the address and try again." />} />
         </Route>
       </Route>

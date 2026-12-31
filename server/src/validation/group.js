@@ -24,7 +24,7 @@ export const groupMessageSchema = z.strictObject({
   deviceIds,
   fromDeviceId: z.uuid(),
   clientId: z.uuid(),
-  groupId: z.string().regex(/^[A-Za-z0-9+/=]{1,100}$/),
+  groupId: z.base64().min(1).max(100),
   welcome: z.base64().max(60000).optional(),
   message: z.base64().min(1).max(20000),
 });

@@ -257,10 +257,11 @@ async function handle(client, userId, deviceId, item) {
   }
   if (chat.messages.some((m) => m.id === item.clientId && m.mine === mine)) return;
 
-  const groupId = fromBase64(item.groupId);
   let opened;
   let payload;
   try {
+    // Inside "try": a badly formed value must not stop the other messages.
+    const groupId = fromBase64(item.groupId);
     let joined = false;
     if (item.welcome && !client.has_chat(groupId)) {
       if (toBase64(client.join_chat(fromBase64(item.welcome))) !== item.groupId) throw new Error('Wrong group');

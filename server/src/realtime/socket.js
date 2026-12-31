@@ -31,6 +31,7 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
       if (!found) return next(new Error('Not logged in'));
       socket.data.userId = String(found.user._id);
       socket.data.username = found.user.username;
+      socket.data.expiresAt = found.session.expiresAt;
       socket.join(room(socket.data.userId));
       next();
     } catch {
@@ -43,6 +44,8 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
     const me = { userId, username, socketId: socket.id };
     let lastTyping = 0;
     let lastCall = 0;
+    // The live connection must not outlast the login.
+    const expiry = setTimeout(() => socket.disconnect(), socket.data.expiresAt - Date.now());
 
     socket.on('typing', async (to) => {
       if (typeof to !== 'string' || to.length > 40 || Date.now() - lastTyping < 1500) return;
@@ -78,6 +81,7 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
     socket.on('call:end', (callId) => calls.end(me, callId));
 
     socket.on('disconnect', () => {
+      clearTimeout(expiry);
       calls.disconnect(me);
       if (!isOnline(userId)) {
         privacy.seen(userId).catch((error) => console.error('Could not save last seen:', error.message));
@@ -85,7 +89,16 @@ export function createRealtime(server, { sessions, clientOrigin, privacy, canCal
     });
   });
 
+  // Called when a login is ended: closes the connections that used it.
+  async function recheck(userId) {
+    for (const id of [...(io.sockets.adapter.rooms.get(room(userId)) ?? [])]) {
+      const socket = io.sockets.sockets.get(id);
+      if (socket && !(await login(socket))) socket.disconnect();
+    }
+  }
+
   return {
+    recheck,
     notify: (userId) => io.to(room(userId)).emit('inbox'),
     callsChanged: (userId) => io.to(room(userId)).emit('calls'),
     isOnline,
