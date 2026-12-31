@@ -26,6 +26,7 @@ import { createFileService } from './services/fileService.js';
 import { createGroupService } from './services/groupService.js';
 import { createMailer } from './services/mailer.js';
 import { createPrivacyService } from './services/privacyService.js';
+import { createProfileService } from './services/profileService.js';
 import { createRelayService } from './services/relayService.js';
 import { createSafetyService } from './services/safetyService.js';
 import { createSessionService } from './services/sessionService.js';
@@ -80,6 +81,7 @@ async function start() {
     notify,
   });
   const callHistory = createCallService({ CallLog, User, changed: (userId) => realtime?.callsChanged(userId) });
+    const profile = createProfileService({ User, Contact, AuthToken, sessions, isBlocked: safety.isBlocked });
   const app = createApp({
     isDbConnected,
     auth: {
@@ -93,6 +95,7 @@ async function start() {
       safety,
       groups,
       callHistory,
+      profile,
       ice: createIceService({ env }),
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,

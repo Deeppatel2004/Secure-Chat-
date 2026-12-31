@@ -1,25 +1,10 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { saveDetails, savePermissions } from '../encryption/groups.js';
+import { smallPicture } from '../services/picture.js';
 
 const button = 'cursor-pointer rounded-lg border border-line px-3 py-1 disabled:opacity-60';
 const field = 'mt-1 w-full rounded-lg border border-line bg-panel px-3 py-1';
-const SIZE = 128;
-
-// Crops and shrinks the picture in the browser. This also drops hidden photo data such as location.
-async function smallPicture(file) {
-  const image = await createImageBitmap(file).catch(() => null);
-  if (!image) throw new Error('That file is not a picture.');
-  const side = Math.min(image.width, image.height);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
-  const draw = canvas.getContext('2d');
-  draw.fillStyle = '#fff'; // JPEG has no transparency
-  draw.fillRect(0, 0, SIZE, SIZE);
-  draw.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, SIZE, SIZE);
-  image.close();
-  return canvas.toDataURL('image/jpeg', 0.8);
-}
 
 export default function GroupDetails({ chat }) {
   const { user } = useAuth();
