@@ -244,11 +244,12 @@ export async function handleGroupItem(client, userId, deviceId, item) {
   const sender = known.find((m) => m.userId === item.fromUserId);
   if (chat.messages.some((m) => m.id === item.clientId && authorOf(userId, m) === item.fromUserId)) return;
 
-  const groupId = fromBase64(item.groupId);
   let opened;
   let payload = null;
   try {
     if (!sender) throw new Error('Sender is not a member');
+    // Inside "try": a badly formed value must not stop the other messages.
+    const groupId = fromBase64(item.groupId);
     let joined = false;
     if (item.welcome && !client.has_chat(groupId)) {
       if (toBase64(client.join_chat(fromBase64(item.welcome))) !== item.groupId) throw new Error('Wrong group');

@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
-export function createSessionService({ Session, User, csrfSecret }) {
+export function createSessionService({ Session, User, csrfSecret, onEnded = () => {} }) {
   // The CSRF token is tied to the session, so it needs no storage.
   const csrfFor = (token) => createHmac('sha256', csrfSecret).update(token).digest('base64url');
 
@@ -41,7 +41,11 @@ export function createSessionService({ Session, User, csrfSecret }) {
   }
 
   async function end(token) {
-    if (typeof token === 'string') await Session.deleteOne({ tokenHash: sha256(token) });
+    if (typeof token !== 'string') return;
+    const session = await Session.findOne({ tokenHash: sha256(token) });
+    if (!session) return;
+    await Session.deleteOne({ _id: session._id });
+    onEnded(String(session.userId));
   }
 
   // Only ever looks through the given user's own sessions.
@@ -51,6 +55,7 @@ export function createSessionService({ Session, User, csrfSecret }) {
     const own = (await list(userId)).find((s) => String(s._id) === sessionId);
     if (!own) return false;
     await Session.deleteOne({ _id: own._id });
+    onEnded(String(userId));
     return true;
   }
 
@@ -58,11 +63,13 @@ export function createSessionService({ Session, User, csrfSecret }) {
     for (const s of await list(userId)) {
       if (String(s._id) !== String(currentId)) await Session.deleteOne({ _id: s._id });
     }
+    onEnded(String(userId));
   }
 
   // Used after a password reset.
   async function revokeAll(userId) {
     await Session.deleteMany({ userId });
+    onEnded(String(userId));
   }
 
   return { start, find, end, list, revoke, revokeOthers, revokeAll, csrfFor, csrfMatches };

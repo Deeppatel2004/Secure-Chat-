@@ -12,7 +12,6 @@ import { groupsRouter } from './routes/groups.js';
 import { healthRouter } from './routes/health.js';
 import { privacyRouter } from './routes/privacy.js';
 import { profileRouter } from './routes/profile.js';
-import { relayRouter } from './routes/relay.js';
 import { safetyRouter } from './routes/safety.js';
 import { callsRouter } from './routes/calls.js';
 
@@ -40,7 +39,6 @@ export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   if (auth?.safety) app.use('/api/v1', safetyRouter(auth));
   if (auth?.devices) app.use('/api/v1', devicesRouter(auth));
 
-  if (auth?.relay) app.use('/api/v1', relayRouter(auth));
   if (auth?.chat) app.use('/api/v1', chatRouter(auth));
   if (auth?.privacy) app.use('/api/v1', privacyRouter(auth));
   if (auth?.files) app.use('/api/v1', filesRouter(auth));
