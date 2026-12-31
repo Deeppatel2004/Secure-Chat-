@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -15,10 +16,30 @@ import { profileRouter } from './routes/profile.js';
 import { safetyRouter } from './routes/safety.js';
 import { callsRouter } from './routes/calls.js';
 
-export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
+export function createApp({ isDbConnected, requestLimit = 2000, auth, staticDir, trustProxy = 0 }) {
   const app = express();
 
-  app.use(helmet()); // secure HTTP headers
+  // Online, a proxy sits in front. This says how many to believe for the visitor's address.
+  app.set('trust proxy', trustProxy);
+
+  // Secure HTTP headers, including which things the web page may load.
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'"], // the second runs the encryption module
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          mediaSrc: ["'self'", 'blob:'],
+          connectSrc: ["'self'"],
+        },
+      },
+      // Not "no-referrer": browsers would then hide the Origin that we check.
+      referrerPolicy: { policy: 'same-origin' },
+    }),
+  );
+  // The built website. Before the request limit, so loading pages does not use it up.
+  if (staticDir) app.use(express.static(staticDir));
   app.use(
     rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -45,6 +66,10 @@ export function createApp({ isDbConnected, requestLimit = 2000, auth }) {
   if (auth?.groups) app.use('/api/v1', groupsRouter(auth));
   if (auth?.callHistory) app.use('/api/v1', callsRouter(auth));
   if (auth?.profile) app.use('/api/v1', profileRouter(auth));
+  // Any other page address gets the website, which shows the right screen itself.
+  if (staticDir) {
+    app.get(/^\/(?!api(\/|$)|socket\.io)/, (req, res) => res.sendFile(join(staticDir, 'index.html')));
+  }
   app.use(notFound);
   app.use(errorHandler);
   return app;

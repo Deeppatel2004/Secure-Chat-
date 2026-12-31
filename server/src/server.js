@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { connectDb, isDbConnected } from './config/db.js';
@@ -84,8 +85,12 @@ async function start() {
   });
   const callHistory = createCallService({ CallLog, User, changed: (userId) => realtime?.callsChanged(userId) });
   const profile = createProfileService({ User, Contact, AuthToken, sessions, isBlocked: safety.isBlocked });
+  const production = env.NODE_ENV === 'production';
   const app = createApp({
     isDbConnected,
+    trustProxy: env.TRUST_PROXY,
+    // Online, this server also serves the website. While developing, Vite does.
+    staticDir: production ? fileURLToPath(new URL('../../client/dist', import.meta.url)) : undefined,
     auth: {
       service,
       sessions,
@@ -100,7 +105,7 @@ async function start() {
       ice: createIceService({ env }),
       isOnline: (userId) => realtime?.isOnline(userId) ?? false,
       clientOrigin: env.CLIENT_ORIGIN,
-      secureCookies: env.NODE_ENV === 'production',
+      secureCookies: production,
     },
   });
   const server = createServer(app);
@@ -113,14 +118,18 @@ async function start() {
     process.exit(1);
   });
   // 127.0.0.1 keeps the development server private to this computer.
-  server.listen(env.PORT, '127.0.0.1', () => {
-    console.log(`Server running on http://localhost:${env.PORT}`);
+  // Online, the host's proxy must be able to reach it.
+  server.listen(env.PORT, production ? '0.0.0.0' : '127.0.0.1', () => {
+    console.log(`Server running on port ${env.PORT}`);
   });
 
-  process.once('SIGINT', () => {
-    realtime.close(); // also closes the web server
-    mongoose.disconnect();
-  });
+  // SIGINT is Ctrl+C. Hosts send SIGTERM before a restart.
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      realtime.close(); // also closes the web server
+      mongoose.disconnect();
+    });
+  }
 }
 
 start().catch((error) => {
