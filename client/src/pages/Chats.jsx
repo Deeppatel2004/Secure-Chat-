@@ -9,6 +9,7 @@ import { listChats, onChatsChanged, openChat } from '../encryption/chats.js';
 import { markSeen, unreadCount } from '../encryption/unread.js';
 import { canSee, onViewChange } from '../privacy/visibilityProtection.js';
 import { usePrivacy } from '../privacy/PrivacyProvider.jsx';
+import PeerAvatar from '../components/PeerAvatar.jsx';
 
 const preview = (message, hidden) => {
   if (!message) return 'No messages yet';
@@ -84,7 +85,7 @@ export default function Chats() {
                   chat === selected ? 'bg-bg' : 'bg-panel'
                 }`}
               >
-                {chat.isGroup && <GroupAvatar chat={chat} />}
+                {chat.isGroup ? <GroupAvatar chat={chat} /> : <PeerAvatar username={chat.username} />}
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{chat.username}{chat.isGroup && <span className="text-sm font-normal text-muted"> · group</span>}</p>
                   <p className="truncate text-sm text-muted">{preview(chat.messages.at(-1), active.hidePreviews)}</p>

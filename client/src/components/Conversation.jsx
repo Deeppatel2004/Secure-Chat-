@@ -9,6 +9,7 @@ import ChatMenu from './ChatMenu.jsx';
 import MessageBubble from './MessageBubble.jsx';
 import ViewOnce from './ViewOnce.jsx';
 import { canSee, onViewChange } from '../privacy/visibilityProtection.js';
+import PeerAvatar from './PeerAvatar.jsx';
 
 const keyOf = (m) => `${m.mine}-${m.id}`;
 
@@ -148,6 +149,7 @@ export default function Conversation({ chat, onBack }) {
         <button type="button" onClick={onBack} className="cursor-pointer rounded-lg border border-line px-3 py-1 md:hidden">
           Back
         </button>
+        <PeerAvatar username={chat.username} />
         <div className="mr-auto">
           <h2 className="text-xl font-bold">{chat.username}</h2>
           <p className="min-h-5 text-sm text-muted">{status}</p>

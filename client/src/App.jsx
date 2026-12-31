@@ -13,6 +13,7 @@ import SecureTest from './pages/SecureTest.jsx';
 import Settings from './pages/Settings.jsx';
 import VerifyEmail from './pages/VerifyEmail.jsx';
 import Calls from './pages/Calls.jsx';
+import Profile from './pages/Profile.jsx';
 
 export default function App() {
   return (
@@ -28,6 +29,7 @@ export default function App() {
           <Route index element={<Chats />} />
            <Route path="notifications" element={<Notifications />} />
         <Route path="calls" element={<Calls />} />
+        <Route path="profile" element={<Profile />} />
           <Route path="settings" element={<Settings />} />
           <Route path="crypto-test" element={<CryptoTest />} />
           <Route path="secure-test" element={<SecureTest />} />
